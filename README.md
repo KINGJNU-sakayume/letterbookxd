@@ -49,12 +49,14 @@ Charts on the stats page are plain HTML/SVG components (`src/components/stats/`)
 
 ```
 letterbookxd/
-├── .github/workflows/            # ci.yml (PR checks), deploy.yml (Pages)
+├── .github/workflows/            # ci.yml (PR checks), deploy.yml (Pages), refresh-covers.yml (monthly Kakao covers)
 ├── docs/                         # ⚠️ Generated build output (GitHub Pages source) — do not edit
 ├── index.html                    # Vite entry; loads Pretendard + Gowun Batang
 ├── tailwind.config.js            # Design tokens: paper/ink/line/seal/reading/completed/star, fonts, 3xl breakpoint
 ├── vite.config.ts                # base path, React plugin, docs output
 ├── board/sample.json             # Example board manifest built from made-up state (tests/board/fixture.mjs)
+├── public/                       # favicon, Life Hub client info (lifehub-client.json) and callback page (lifehub/)
+├── scripts/refreshCovers.ts      # Monthly Kakao cover re-check (npm run refresh-covers; see Monthly refresh)
 ├── tests/                        # node:test suites (stats, Hangul, translation diff, Life Hub, logStore, backup, catalogue, book lookup)
 │   ├── harness/app.ts            # esbuild entry bundling the store/storage/backup modules for tests
 │   └── setup.mjs                 # fake-indexeddb + window shim
@@ -62,7 +64,7 @@ letterbookxd/
 └── src/
     ├── main.tsx                  # React entry
     ├── App.tsx                   # HashRouter, routes, loads logs once, confirm/toast providers
-    ├── index.css                 # Base styles + component classes (.btn, .field, .panel, .book-cover …)
+    ├── index.css                 # Base styles + component classes (.btn, .field, .panel, .book-cover …); styles/ holds tokens.css and base.css
     │
     ├── types/index.ts            # Shared client + flowchart types
     ├── data/catalog.json         # The public catalogue (commit exports here)
@@ -87,6 +89,7 @@ letterbookxd/
     │   ├── logs/records.ts       # Stored log record shape, validation, mapping to client logs
     │   ├── logs/cascade.ts       # Pure set/series completion decisions
     │   ├── backup/backup.ts      # Backup format, import plan (conflicts)
+    │   ├── sync/                 # Device sync: merge.ts (last-writer-wins + tombstones), staleReview.ts (180-day rule), changeSignal.ts
     │   └── stats/computeStats.ts # Pure statistics calculation (tested)
     ├── lifehub/                  # Life Hub proposals (remote.ts, resolve.ts, apply.ts, LifeHubPanel.tsx)
     ├── board/                    # Life Board tiles: tiles.ts (pure manifest builder), upload.ts (PUT …/v1/board), start.ts (wiring)
@@ -228,6 +231,10 @@ Claude can propose reading records through [Life Hub](https://github.com/KINGJNU
 
 **Claude card approvals.** Claude can show the proposal as a card and the owner can edit and approve it there. 책장 syncs `status=open` (pending + card-approved) and uses the owner's edited version (`final_candidate`) when there is one. It shares its catalogue with Life Hub for the card (`PUT …/refs/works` = work id, title, author; `PUT …/refs/editions` = edition id, publisher, `"<work id>/<volume>"`; public catalogue data only, sent when it changes). A card-approved proposal is recorded on opening (`src/lifehub/apply.ts`, the same path as the review dialog) only when Life Hub saw no need to ask, the setting 「Claude에서 승인된 항목 자동 반영」 (default on, this device, `letterbookxd.lifehub.auto-apply.v1`) is on, and `autoPlan` finds one work, one edition set and one volume; anything else stays in the list as 「Claude에서 승인함 · 확인 필요」. A stated completion date also dates the edition-set completion it creates.
 
+### Device sync (optional, P6)
+
+With Life Hub connected (scope `letterbookxd:sync`, granted together with the inbox scope), the reading logs sync between devices through the document `letterbookxd/v1/sync` ([life-hub `docs/P6_SYNC.md`](https://github.com/KINGJNU-sakayume/life-hub/blob/main/docs/P6_SYNC.md)). One pass (`src/lifehub/logSync.ts`) reads the server document, merges it with the local logs (`src/domain/sync/merge.ts`: last writer wins per target, deletions kept as tombstones so a merge never brings a deleted log back), re-checks the completion cascade and writes back only when the result differs. It runs on app start and when the tab becomes visible again, and pushes 5 seconds after a change and when the tab is hidden (`logSyncController.ts`); there is no polling. A device that was away for more than 180 days asks for a review before its old entries are applied (`src/domain/sync/staleReview.ts`). A failed pass never touches the local logs. The catalogue override is not synced. Settings → Life Hub has *지금 동기화* and the status line.
+
 ### 보드 타일 (Life Board)
 
 책장은 [Life Board](https://github.com/KINGJNU-sakayume/board)에 보일 **타일 목록(manifest v1)**만 Life Hub에 올립니다. 독서 기록 자체는 올리지 않습니다(기기 간 기록은 별도의 `letterbookxd:sync` 문서). 모양은 보드가 정하고, 이 저장소는 데이터만 만듭니다.
@@ -303,6 +310,9 @@ npm run build
 
 # 7. Preview the production build locally
 npm run preview
+
+# 8. Re-check Kakao cover addresses by hand (needs KAKAO_REST_API_KEY; the monthly workflow runs this)
+npm run refresh-covers
 ```
 
 **Deployment** is automated via `.github/workflows/deploy.yml`:
@@ -406,6 +416,6 @@ The app is deployed at `/letterbookxd/` (Vite `base`). Routing uses `HashRouter`
 
 ### Known Limitations
 
-- **Data lives in one browser.** Logs are not synced between devices. Move them with a backup JSON. Clearing site data deletes them, so back up regularly.
+- **Logs are local first.** Reading logs live in this browser's IndexedDB. Once Life Hub is connected they sync between devices (see *Device sync* above); without a connection they stay in one browser, and the catalogue override is never synced. Clearing site data deletes the local copy, so back up regularly (a backup JSON also moves logs by hand).
 - **Public catalogue only.** Anything in `src/data/catalog.json` is public, so keep personal notes out of catalogue fields.
 - **`docs/` is committed:** The build output lives in `/docs` and is version-controlled for GitHub Pages. Run `npm run build` before committing if deploying manually.
