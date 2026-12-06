@@ -155,10 +155,16 @@ function indexCatalog(catalog: BoardSource['catalog']) {
 
 const editionIdOf = (volumeId: string | null) => (volumeId && volumeId.startsWith('vol-') ? volumeId.slice(4) : volumeId ?? '');
 
-/** 한 권 세트면 출판사만, 여러 권이면 "출판사 · 2권" */
-function editionLine(set: EditionSet | undefined, e: Edition): string | undefined {
-  const publisher = (e.publisher ?? '').trim();
-  const vol = set && set.volumes.length > 1 ? volumeLabel(e.volume_number) : '';
+/** 판본 세트 id(`<작품 id>::<출판사>`)의 출판사 */
+const publisherOf = (editionSetId: string | null) => {
+  const i = (editionSetId ?? '').indexOf('::');
+  return i === -1 ? '' : editionSetId!.slice(i + 2);
+};
+
+/** 한 권 세트면 출판사만, 여러 권이면 "출판사 · 2권". 판본을 모르면(카탈로그에 그 권이 없음) 기록의 출판사만 */
+function editionLine(set: EditionSet | undefined, e: Edition | undefined, fallbackPublisher = ''): string | undefined {
+  const publisher = (e?.publisher ?? fallbackPublisher).trim();
+  const vol = e && set && set.volumes.length > 1 ? volumeLabel(e.volume_number) : '';
   return [publisher, vol].filter(Boolean).join(' · ') || undefined;
 }
 /** 세트 대표 표지: 1권(첫 권) 표지, 없으면 작품 대표 표지 */
@@ -184,13 +190,16 @@ export function buildBoardTiles(source: BoardSource, now: number): BoardManifest
   const volumeState = new Map<string, LogRecord>(); // 판본(권) id → 권 기록
   for (const r of volumeLogs) volumeState.set(editionIdOf(r.volumeId), r);
 
-  // 읽는 중인 권: 마지막으로 손댄 순
+  // 읽는 중인 권: 마지막으로 손댄 순. 판본(권)이 카탈로그에 없어도 작품이 있으면 작품으로 보인다.
+  // 작품까지 없으면 뺀다(보드는 바깥에 보이는 화면이라 '알 수 없는 책'을 올리지 않는다). 기록은 그대로이고, 다음 후보가 그 자리를 채운다.
   const reading = volumeLogs
     .filter((r) => r.readingState === 'reading')
     .map((r) => {
       const edition = ix.editions.get(editionIdOf(r.volumeId));
-      const work = edition && ix.works.get(edition.work_id);
-      return edition && work ? { r, edition, work, set: ix.sets.get(setKey(work.id, edition.publisher ?? '')) } : null;
+      const work = ix.works.get(edition?.work_id ?? r.workId ?? '');
+      if (!work) return null;
+      const publisher = edition?.publisher ?? publisherOf(r.editionSetId);
+      return { r, edition, work, publisher, set: ix.sets.get(setKey(work.id, publisher)) };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => cmp(stamp(b.r), stamp(a.r)) || cmp(a.r.id, b.r.id));
@@ -203,8 +212,8 @@ export function buildBoardTiles(source: BoardSource, now: number): BoardManifest
     recent.push({ r, work, set: ix.sets.get(r.editionSetId!) });
   }
 
-  const progressOf = (r: LogRecord, e: Edition): BoardProgress | undefined => {
-    if (!(e.page_count > 0) || typeof r.currentPage !== 'number' || r.currentPage < 0) return undefined;
+  const progressOf = (r: LogRecord, e: Edition | undefined): BoardProgress | undefined => {
+    if (!e || !(e.page_count > 0) || typeof r.currentPage !== 'number' || r.currentPage < 0) return undefined;
     const value = Math.min(Math.round(r.currentPage), e.page_count);
     return { value, max: e.page_count, text: `${value} / ${e.page_count}쪽` };
   };
@@ -217,9 +226,9 @@ export function buildBoardTiles(source: BoardSource, now: number): BoardManifest
     const date = shortDate(stamp(top.r), now);
     const rows: BoardRow[] = reading.slice(0, 12).map((x, i) => compact<BoardRow>({
       title: clip(x.work.title, 80)!,
-      value: clip(x.set && x.set.volumes.length > 1 ? volumeLabel(x.edition.volume_number) : undefined, 24),
-      sub: clip([x.edition.publisher, shortDate(stamp(x.r), now) && `${shortDate(stamp(x.r), now)} 읽음`].filter(Boolean).join(' · '), 80),
-      cover: coverOf(x.edition.cover_url, x.work.title),
+      value: clip(x.edition && x.set && x.set.volumes.length > 1 ? volumeLabel(x.edition.volume_number) : undefined, 24),
+      sub: clip([x.publisher, shortDate(stamp(x.r), now) && `${shortDate(stamp(x.r), now)} 읽음`].filter(Boolean).join(' · '), 80),
+      cover: coverOf(x.edition ? x.edition.cover_url : setCover(x.set, x.work), x.work.title),
       progress: progressOf(x.r, x.edition),
       now: i === 0 ? true : undefined,
     }));
@@ -230,9 +239,9 @@ export function buildBoardTiles(source: BoardSource, now: number): BoardManifest
       data: compact({
         label: '책장',
         title: clip(top.work.title, 80)!,
-        sub: clipLines([editionLine(top.set, top.edition), clip(top.work.author, 40)], 160),
+        sub: clipLines([editionLine(top.set, top.edition, top.publisher), clip(top.work.author, 40)], 160),
         pill: clip(date ? `${date} 읽음` : '읽는 중', 20),
-        cover: coverOf(top.edition.cover_url, top.work.title),
+        cover: coverOf(top.edition ? top.edition.cover_url : setCover(top.set, top.work), top.work.title),
         progress: progressOf(top.r, top.edition),
         list: rows.length > 1 ? rows.slice(0, 5) : undefined,
         listLabel: rows.length > 1 ? '읽는 중' : undefined,
@@ -335,7 +344,7 @@ export function buildBoardTiles(source: BoardSource, now: number): BoardManifest
   }
 
   /* next — 이어 읽을 차례 (type·list). 진행 중인 여러 권 판본의 다음 권, 진행 중인 시리즈의 다음 편. */
-  const readingVolumes = new Set(reading.map((x) => x.edition.id));
+  const readingVolumes = new Set(reading.flatMap((x) => (x.edition ? [x.edition.id] : [])));
   const readingWorks = new Set(reading.map((x) => x.work.id));
   const nexts: Array<{ at: string; key: string; row: BoardRow }> = [];
   for (const set of ix.sets.values()) {

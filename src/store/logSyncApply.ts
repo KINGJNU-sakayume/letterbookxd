@@ -4,7 +4,7 @@ import { useBookStore } from './bookStore';
 import { useLogStore } from './logStore';
 import { seriesInfoForWork, seriesWorkIds } from '../services/catalogSource';
 import { decideSeriesCompletion, decideSetCompletion } from '../domain/logs/cascade';
-import { newLogId, pickLogRecord, toSetLog, toVolumeLog, targetKey, type LogRecord } from '../domain/logs/records';
+import { newLogId, pickLogRecord, toSetLog, toVolumeLog, type LogRecord } from '../domain/logs/records';
 import { mergeStates, pruneTombstones, safeTargetKey, validateTombstone, type SyncState, type Tombstone } from '../domain/sync/merge';
 import { validateLogRecord } from '../domain/logs/records';
 
@@ -57,8 +57,10 @@ export async function applyRemoteState(remote: { logs: unknown[]; tombstones?: u
 }
 
 /**
- * 병합 뒤에 기존 완독 연쇄(세트 → 시리즈)를 다시 돌린다. 만들거나 지우는 기록은 새 도장이 찍힌 평범한 로컬 변경이라
- * 다음 push에 실린다. 권 목록을 모르는 판본(아직 불러오지 않음)은 건드리지 않는다.
+ * 병합 뒤에 완독 연쇄(세트 → 시리즈)를 다시 돌린다. **만들기만 하고 지우지 않는다**: 기기마다 카탈로그(권 수·시리즈 작품)가
+ * 다를 수 있어, 여기서 지우면 한 기기는 만들고 다른 기기는 지우는 왕복이 생기고 별점 달린 완독 기록이 사라질 수 있다.
+ * 완독 기록을 지우는 것은 권 상태를 바꾼 기기의 upsertVolumeLog뿐이다(다른 기기에는 묘비로 전해진다).
+ * 만드는 기록은 새 도장이 찍힌 평범한 로컬 변경이라 다음 push에 실린다. 권 목록을 모르는 판본(아직 불러오지 않음)은 건드리지 않는다.
  * @returns 바뀐 것이 있는지
  */
 export async function reconcileCompletions(): Promise<boolean> {
@@ -89,12 +91,7 @@ export async function reconcileCompletions(): Promise<boolean> {
   const volumes = useBookStore.getState().volumes;
 
   let changed = false;
-  await db.transaction('rw', db.logs, db.tombstones, db.settings, async () => {
-    const del = async (row: LogRecord) => {
-      await db.logs.delete(row.id);
-      await db.tombstones.put({ id: row.id, targetKey: targetKey(row), deletedAt: await nextStamp(db), supersededBy: null });
-      changed = true;
-    };
+  await db.transaction('rw', db.logs, db.settings, async () => {
     const create = async (patch: Partial<LogRecord> & Pick<LogRecord, 'logType'>) => {
       const stamp = await nextStamp(db);
       await db.logs.put({
@@ -112,7 +109,7 @@ export async function reconcileCompletions(): Promise<boolean> {
       if (decision === 'create') {
         const workId = all.find((r) => r.editionSetId === editionSetId && r.workId)?.workId ?? null;
         if (workId) await create({ logType: 'set_completion', editionSetId, workId });
-      } else if (decision === 'delete' && existing) await del(existing);
+      }
     }
 
     for (const [seriesId, workIds] of [...seriesWorks].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -120,7 +117,6 @@ export async function reconcileCompletions(): Promise<boolean> {
       const existing = all.find((r) => r.logType === 'series_completion' && r.seriesId === seriesId);
       const decision = decideSeriesCompletion(workIds, all.filter((r) => r.logType === 'set_completion').map(toSetLog), !!existing);
       if (decision === 'create') await create({ logType: 'series_completion', seriesId });
-      else if (decision === 'delete' && existing) await del(existing);
     }
   });
   return changed;

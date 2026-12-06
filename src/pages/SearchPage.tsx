@@ -208,10 +208,10 @@ export function SearchPage() {
             {readingItems.slice(0, 8).map((it) => (
               <li key={it.log.id} className={`border-b border-line ${READING_ROW}`}>
               <ReadingCard
-                workId={it.work.id}
-                title={it.work.title}
-                author={it.work.author}
-                cover={it.edition?.cover_url || it.work.cover}
+                workId={it.work?.id ?? null}
+                title={it.title}
+                author={it.author}
+                cover={it.edition?.cover_url || it.work?.cover || null}
                 publisher={it.publisher}
                 volume={it.volume}
                 currentPage={it.log.currentPage}

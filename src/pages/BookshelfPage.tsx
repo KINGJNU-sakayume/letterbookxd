@@ -16,7 +16,7 @@ import { useReadingItems, type ReadingItem } from '../hooks/useLibrary';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { parseEditionSetId } from '../utils/editionUtils';
 import { compareKo, formatDate } from '../utils/format';
-import { setReview } from '../utils/readingState';
+import { setReview, MISSING_WORK_TITLE } from '../utils/readingState';
 import { LifeHubPanel } from '../lifehub/LifeHubPanel';
 
 type FilterTab = 'all' | 'reading' | 'completed' | 'incomplete_series';
@@ -30,7 +30,11 @@ const SORT_LABEL: Record<SortOption, string> = {
 
 interface Completion {
   id: string;
-  work: CatalogWork;
+  workId: string;
+  /** 이 기기 카탈로그에 없는 책이면 null. 완독 목록·개수에서 빼지 않는다. */
+  work: CatalogWork | null;
+  title: string;
+  author: string;
   publisher: string;
   cover: string | null;
   createdAt: string;
@@ -74,19 +78,20 @@ export function BookshelfPage() {
   const completions = useMemo<Completion[]>(() => {
     const unique = Array.from(new Map(setCompletionLogs.map((log) => [log.editionSetId, log])).values());
     return unique
-      .map((log) => {
-        const work = workById.get(log.workId);
-        if (!work) return null;
+      .map((log): Completion => {
+        const work = workById.get(log.workId) ?? null;
         const { publisher } = parseEditionSetId(log.editionSetId);
-        const setEditions = work.editions.filter((e) => e.publisher === publisher);
+        const setEditions = work?.editions.filter((e) => e.publisher === publisher) ?? [];
         const first = setEditions.find((e) => e.volume_number === '1') ?? setEditions[0];
-        return { id: log.id, work, publisher, cover: first?.cover_url || work.cover, createdAt: log.createdAt, ...setReview(log, volumeLogs) };
-      })
-      .filter((c): c is Completion => c !== null);
+        return {
+          id: log.id, workId: log.workId, work, title: work?.title ?? MISSING_WORK_TITLE, author: work?.author ?? '',
+          publisher, cover: first?.cover_url || work?.cover || null, createdAt: log.createdAt, ...setReview(log, volumeLogs),
+        };
+      });
   }, [setCompletionLogs, volumeLogs, workById]);
 
   const incompleteSeries = useMemo<SeriesProgress[]>(() => {
-    const doneIds = new Set(completions.map((c) => c.work.id));
+    const doneIds = new Set(completions.map((c) => c.workId));
     return series
       .map((s) => {
         const members = s.workIds.map((id) => workById.get(id)).filter((w): w is CatalogWork => !!w);
@@ -104,7 +109,7 @@ export function BookshelfPage() {
 
   const groups = useMemo(() => {
     if (sort === 'author') {
-      return [{ key: 'all', label: '', items: [...completions].sort((a, b) => compareKo(a.work.author, b.work.author) || compareKo(a.work.title, b.work.title)) }];
+      return [{ key: 'all', label: '', items: [...completions].sort((a, b) => compareKo(a.author, b.author) || compareKo(a.title, b.title)) }];
     }
     if (sort === 'rating') {
       const buckets = new Map<number, Completion[]>();
@@ -188,10 +193,10 @@ export function BookshelfPage() {
                     <li key={it.log.id} className="border-b border-line">
                     <ReadingCard
                       key={it.log.id}
-                      workId={it.work.id}
-                      title={it.work.title}
-                      author={it.work.author}
-                      cover={it.edition?.cover_url || it.work.cover}
+                      workId={it.work?.id ?? null}
+                      title={it.title}
+                      author={it.author}
+                      cover={it.edition?.cover_url || it.work?.cover || null}
                       publisher={it.publisher}
                       volume={it.volume}
                       currentPage={it.log.currentPage}
@@ -290,11 +295,11 @@ function Shelf({ title, count, action, children }: { title: string; count: strin
 }
 
 function CompletedTile({ item }: { item: Completion }) {
-  return (
-    <Link to={`/book/${item.work.id}`} className="tile group">
-      <BookCover src={item.cover} alt={item.work.title} title={item.work.title} author={item.work.author} className="lift w-full" />
+  const body = (
+    <>
+      <BookCover src={item.cover} alt={item.title} title={item.title} author={item.author} className="lift w-full" />
       <p className="mt-2.5 line-clamp-1 text-[14px] font-semibold text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline">
-        {item.work.title}
+        {item.title}
       </p>
       <p className="mt-0.5 truncate text-[12.5px] text-ink-muted">
         {item.publisher}
@@ -306,8 +311,10 @@ function CompletedTile({ item }: { item: Completion }) {
           {item.liked && <Heart size={11} className="fill-ink text-ink" aria-label="인생책" />}
         </div>
       )}
-    </Link>
+    </>
   );
+  // 카탈로그에 없는 책은 갈 화면이 없으므로 링크 없이 보인다
+  return item.work ? <Link to={`/book/${item.workId}`} className="tile group">{body}</Link> : <div className="tile">{body}</div>;
 }
 
 function SeriesCard({ progress }: { progress: SeriesProgress }) {

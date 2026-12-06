@@ -16,6 +16,7 @@ import { parseEditionSetId, parseVolumeId } from '../utils/editionUtils';
 import { compareKo, volumeLabel, WEEKDAYS } from '../utils/format';
 import { matchesQuery } from '../lib/hangul';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { MISSING_SERIES_TITLE, MISSING_WORK_TITLE } from '../utils/readingState';
 
 type Kind = 'volume' | 'set' | 'series' | 'reading';
 type SortOption = 'date' | 'rating' | 'author';
@@ -36,7 +37,8 @@ interface Entry {
   kind: Kind;
   createdAt: string;
   date: Date;
-  to: string;
+  /** 카탈로그에 없는 책이면 null (갈 화면이 없다) */
+  to: string | null;
   title: string;
   author: string;
   publisher: string;
@@ -44,6 +46,11 @@ interface Entry {
   cover: string | null;
   rating: number | null;
   liked: boolean;
+}
+
+/** 갈 화면이 있으면 링크, 카탈로그에 없는 책이면 같은 모양의 글자 */
+function EntryLink({ to, className, children }: { to: string | null; className: string; children: ReactNode }) {
+  return to ? <Link to={to} className={className}>{children}</Link> : <span className={className}>{children}</span>;
 }
 
 function toDateInput(d: Date) {
@@ -85,8 +92,8 @@ export function ReadingLogPage() {
         kind: log.readingState === 'reading' ? 'reading' : 'volume',
         createdAt: log.createdAt,
         date: new Date(log.createdAt),
-        to: `/book/${log.workId}`,
-        title: work?.title ?? '알 수 없는 작품',
+        to: work ? `/book/${log.workId}` : null,
+        title: work?.title ?? MISSING_WORK_TITLE,
         author: work?.author ?? '',
         publisher,
         volume: setSize > 1 ? volumeLabel(edition?.volume_number) : '',
@@ -100,18 +107,19 @@ export function ReadingLogPage() {
       const work = workById.get(log.workId);
       const { publisher } = parseEditionSetId(log.editionSetId);
       const setEditions = work?.editions.filter((e) => e.publisher === publisher) ?? [];
-      // 한 권짜리 판본은 권 기록이 곧 완독 기록이다
-      if (setEditions.length <= 1) continue;
+      // 한 권짜리 판본은 권 기록이 곧 완독 기록이다.
+      // 카탈로그에 없는 책은 권 수를 모르므로, 그 판본의 권 기록이 하나뿐일 때만 권 줄에 맡기고 나머지는 숨기지 않는다.
+      if (work ? setEditions.length <= 1 : volumeLogs.filter((v) => v.editionSetId === log.editionSetId && v.readingState !== 'unread').length === 1) continue;
       out.push({
         id: log.id,
         kind: 'set',
         createdAt: log.createdAt,
         date: new Date(log.createdAt),
-        to: `/book/${log.workId}`,
-        title: work?.title ?? '알 수 없는 작품',
+        to: work ? `/book/${log.workId}` : null,
+        title: work?.title ?? MISSING_WORK_TITLE,
         author: work?.author ?? '',
         publisher,
-        volume: `전${setEditions.length}권`,
+        volume: work ? `전${setEditions.length}권` : '',
         cover: setEditions[0]?.cover_url || work?.cover || null,
         rating: log.rating,
         liked: log.liked,
@@ -125,8 +133,8 @@ export function ReadingLogPage() {
         kind: 'series',
         createdAt: log.createdAt,
         date: new Date(log.createdAt),
-        to: `/series/${log.seriesId}`,
-        title: s?.title ?? '알 수 없는 시리즈',
+        to: s ? `/series/${log.seriesId}` : null,
+        title: s?.title ?? MISSING_SERIES_TITLE,
         author: s?.author ?? '',
         publisher: '',
         volume: s ? `${s.workIds.length}부작` : '',
@@ -360,7 +368,7 @@ export function ReadingLogPage() {
                             )}
                           </td>
                           <td className="py-2.5 pr-4">
-                            <Link to={e.to} className="flex min-w-0 items-center gap-3.5">
+                            <EntryLink to={e.to} className="flex min-w-0 items-center gap-3.5">
                               <BookCover src={e.cover} alt="" title={e.title} className="w-9 shrink-0" />
                               <span className="min-w-0">
                                 <span className="block truncate text-[15px] font-semibold text-ink decoration-line-strong underline-offset-4 hover:underline">{e.title}</span>
@@ -369,7 +377,7 @@ export function ReadingLogPage() {
                                   <span className="xl:hidden">{e.publisher ? `, ${e.publisher}` : ''}{e.volume ? ` ${e.volume}` : ''}</span>
                                 </span>
                               </span>
-                            </Link>
+                            </EntryLink>
                           </td>
                           <td className="hidden py-2.5 pr-4 text-[13.5px] text-ink-muted xl:table-cell">
                             {[e.publisher, e.volume].filter(Boolean).join(' ')}
@@ -410,7 +418,7 @@ export function ReadingLogPage() {
                               <span className="tnum font-serif text-[18px] font-bold tracking-[-0.03em] text-ink">{e.date.getDate()}</span>
                               <span className="mt-1 block text-[11px] text-ink-faint">{sort === 'date' ? WEEKDAYS[e.date.getDay()] : `${e.date.getMonth() + 1}월`}</span>
                             </span>
-                            <Link to={e.to} className="flex min-w-0 flex-1 items-center gap-3">
+                            <EntryLink to={e.to} className="flex min-w-0 flex-1 items-center gap-3">
                               <BookCover src={e.cover} alt="" title={e.title} className="w-9 shrink-0" />
                               <span className="min-w-0">
                                 <span className="block truncate text-[14.5px] font-semibold text-ink">{e.title}</span>
@@ -420,7 +428,7 @@ export function ReadingLogPage() {
                                   {e.liked && <Heart size={11} className="fill-ink text-ink" aria-label="인생책" />}
                                 </span>
                               </span>
-                            </Link>
+                            </EntryLink>
                             <button type="button" onClick={() => setEditing(e)} className="btn-icon text-ink-faint" aria-label={`${e.title} 기록 고치기`}>
                               <Pencil size={15} />
                             </button>
