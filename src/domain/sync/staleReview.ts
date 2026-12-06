@@ -1,5 +1,8 @@
 import { validateLogRecord, type LogRecord } from '../logs/records';
-import { mergeStates, safeTargetKey, validateTombstone, type Tombstone } from './merge';
+import { canonicalJson, mergeStates, safeTargetKey, validateTombstone, type Tombstone } from './merge';
+import {
+  mergeAdditions, validateAdditionRow, validateAdditionTombstone, type AdditionRow, type AdditionTombstone,
+} from '../../catalog/additions';
 
 // 180일 넘게 쉰 기기의 검토 규칙 (life-hub docs/P6_SYNC.md 7절 "Coming back after 180 days").
 // 저장소를 건드리지 않는 순수 함수만 둔다.
@@ -84,5 +87,59 @@ export function summarizeMerge(localAfterRemoval: RawState, remote: RawState): M
   }
   let removed = 0;
   for (const id of local.keys()) if (!after.has(id)) removed++;
+  return { added, updated, removed };
+}
+
+/* ---------- 카탈로그 추가분 (design/BOOK_ENTRY.md 2.6) ---------- */
+
+export interface AdditionStaleRemovals {
+  rows: AdditionRow[];
+  tombstones: AdditionTombstone[];
+}
+
+/**
+ * 검토에서 묘비 없이 지울 로컬 추가분. 같은 규칙: 시각(updatedAt·deletedAt) ≤ F 이고 서버 문서에 같은 열쇠(kind:id)의
+ * 행·묘비가 모두 없다. F는 catalog 문서의 바닥값만 쓴다(기록 문서의 F로는 아직 올라가지 않은 행을 지울 수 있다).
+ * 검증을 통과하지 못한 로컬 행은 지우지 않는다.
+ */
+export function findStaleAdditionRemovals(
+  local: { rows?: unknown[]; tombstones?: unknown[] }, remote: { rows?: unknown[]; tombstones?: unknown[] }, floorMs: number,
+): AdditionStaleRemovals {
+  const remoteKeys = new Set<string>();
+  for (const raw of remote.rows ?? []) {
+    const r = validateAdditionRow(raw);
+    if (r) remoteKeys.add(r.key);
+  }
+  for (const raw of remote.tombstones ?? []) {
+    const t = validateAdditionTombstone(raw);
+    if (t) remoteKeys.add(t.key);
+  }
+  const rows: AdditionRow[] = [];
+  for (const raw of local.rows ?? []) {
+    const r = validateAdditionRow(raw);
+    if (r && Date.parse(r.updatedAt) <= floorMs && !remoteKeys.has(r.key)) rows.push(r);
+  }
+  const tombstones: AdditionTombstone[] = [];
+  for (const raw of local.tombstones ?? []) {
+    const t = validateAdditionTombstone(raw);
+    if (t && Date.parse(t.deletedAt) <= floorMs && !remoteKeys.has(t.key)) tombstones.push(t);
+  }
+  return { rows, tombstones };
+}
+
+/** 지울 것을 뺀 로컬 추가분과 서버 문서를 병합하면 이 기기의 책 목록 행이 어떻게 바뀌는지 센다 */
+export function summarizeAdditionsMerge(
+  localAfterRemoval: { rows?: unknown[]; tombstones?: unknown[] }, remote: { rows?: unknown[]; tombstones?: unknown[] },
+): MergeSummary {
+  const before = new Map(mergeAdditions({ rows: localAfterRemoval.rows ?? [] }).rows.map((r) => [r.key, canonicalJson(r)]));
+  const after = new Map(mergeAdditions(localAfterRemoval, remote).rows.map((r) => [r.key, canonicalJson(r)]));
+  let added = 0;
+  let updated = 0;
+  let removed = 0;
+  for (const [key, json] of after) {
+    if (!before.has(key)) added++;
+    else if (before.get(key) !== json) updated++;
+  }
+  for (const key of before.keys()) if (!after.has(key)) removed++;
   return { added, updated, removed };
 }

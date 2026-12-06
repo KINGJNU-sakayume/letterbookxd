@@ -11,7 +11,9 @@ import {
   composeCatalog,
   countAdditions,
   emptyAdditions,
+  KIND_TABLE,
   mergeAdditions,
+  pruneAdditionTombstones,
   routeCatalogChange,
   validateAdditionRow,
   validateAdditionTombstone,
@@ -22,6 +24,8 @@ import {
   type AdditionsState,
   type CatalogRow,
 } from '../catalog/additions';
+import { notifyAdditionsChanged } from '../domain/sync/changeSignal';
+import { findStaleAdditionRemovals } from '../domain/sync/staleReview';
 
 /**
  * 카탈로그 = 기반 + 추가분
@@ -217,6 +221,7 @@ export function mutateCatalog<T>(fn: (draft: CatalogData) => T): Promise<T> {
       }
       await writeAdditionChanges(db, change.puts, change.deletes);
     });
+    if (change.puts.length || change.deletes.length) notifyAdditionsChanged();
     return result;
   });
 }
@@ -225,15 +230,20 @@ export function mutateCatalog<T>(fn: (draft: CatalogData) => T): Promise<T> {
  * 추가분에 행을 넣거나 고치고(puts), 지운다(deletes, 묘비). 책 등록·승격 정리용.
  * 한 트랜잭션: 모두 되거나 아무것도 안 된다.
  */
-export function writeAdditions(change: {
-  puts?: AdditionPut[];
-  deletes?: Array<{ kind: AdditionKind; id: string; reason?: 'deleted' | 'promoted'; row?: CatalogRow }>;
-}): Promise<void> {
+export function writeAdditions(
+  change: {
+    puts?: AdditionPut[];
+    deletes?: Array<{ kind: AdditionKind; id: string; reason?: 'deleted' | 'promoted'; row?: CatalogRow }>;
+  },
+  /** immediate: 동기화를 디바운스 없이 바로 (책 등록) */
+  opts: { immediate?: boolean } = {},
+): Promise<void> {
   return enqueue(async () => {
     const db = getDb();
     await db.transaction('rw', [db.additions, db.additionTombstones, db.settings], () =>
       writeAdditionChanges(db, change.puts ?? [], change.deletes ?? []),
     );
+    if (change.puts?.length || change.deletes?.length) notifyAdditionsChanged(opts.immediate === true);
   });
 }
 
@@ -244,7 +254,11 @@ export function writeAdditions(change: {
  * 검증을 통과하지 못한 로컬 행은 병합에서 빼고 그대로 둔다.
  * @returns dropped: 들어온 것 중 버린 항목 수, changed: 로컬이 바뀌었는지
  */
-export function applyIncomingAdditions(incoming: { rows?: unknown[]; tombstones?: unknown[] } | null): Promise<{ dropped: number; changed: boolean }> {
+export function applyIncomingAdditions(
+  incoming: { rows?: unknown[]; tombstones?: unknown[] } | null,
+  /** fromSync: 서버 문서를 반영하는 것이라 다시 올리라고 알리지 않는다 (백업 불러오기는 알린다) */
+  opts: { fromSync?: boolean } = {},
+): Promise<{ dropped: number; changed: boolean }> {
   return enqueue(async () => {
     const db = getDb();
     let result = { dropped: 0, changed: false };
@@ -271,7 +285,70 @@ export function applyIncomingAdditions(incoming: { rows?: unknown[]; tombstones?
       if (putTombs.length) await db.additionTombstones.bulkPut(putTombs);
       result = { dropped: incomingMerge.dropped, changed: !!(dropRows.length || putRows.length || dropTombs.length || putTombs.length) };
     });
+    if (result.changed && !opts.fromSync) notifyAdditionsChanged();
     return result;
+  });
+}
+
+/**
+ * 승격 정리 (design/BOOK_ENTRY.md 8.3): 번들(편집본이 아니라 배포된 catalog.json)에 같은 kind·id가 있는 살아 있는 추가분 행을
+ * 'promoted' 묘비(지우기 직전 행을 담음)로 바꾼다. id가 같을 때만. ISBN·제목만 같은 행은 건드리지 않는다.
+ * catalog 동기화 패스가 업로드 직전에 부른다. @returns 정리한 행 수
+ */
+export function promoteBundledAdditions(): Promise<number> {
+  return enqueue(async () => {
+    const bundled = normalizeCatalog(await loadBundled());
+    const ids = {
+      works: new Set(bundled.works.map((r) => r.id)),
+      editions: new Set(bundled.editions.map((r) => r.id)),
+      series: new Set(bundled.series.map((r) => r.id)),
+      authors: new Set(bundled.authors.map((r) => r.id)),
+    };
+    const db = getDb();
+    let count = 0;
+    await db.transaction('rw', [db.additions, db.additionTombstones, db.settings], async () => {
+      const rows = (await db.additions.toArray()).map(validateAdditionRow).filter((r): r is AdditionRow => !!r);
+      const promoted = rows.filter((r) => ids[KIND_TABLE[r.kind]].has(r.id));
+      count = promoted.length;
+      await writeAdditionChanges(db, [], promoted.map((r) => ({ kind: r.kind, id: r.id, reason: 'promoted' as const, row: r.row })));
+    });
+    return count;
+  });
+}
+
+/** 보관 기간(180일)이 지난 추가분 묘비를 지운다. 업로드 직전에만 부른다. @returns 지운 수 */
+export function pruneStoredAdditionTombstones(nowMs: number): Promise<number> {
+  return enqueue(async () => {
+    const db = getDb();
+    let count = 0;
+    await db.transaction('rw', db.additionTombstones, async () => {
+      const all = (await db.additionTombstones.toArray()).map(validateAdditionTombstone).filter((t): t is AdditionTombstone => !!t);
+      const keep = new Set(pruneAdditionTombstones(all, nowMs).map((t) => t.key));
+      const gone = all.filter((t) => !keep.has(t.key)).map((t) => t.key);
+      count = gone.length;
+      if (gone.length) await db.additionTombstones.bulkDelete(gone);
+    });
+    return count;
+  });
+}
+
+/**
+ * 180일 검토를 확인한 뒤에만: 지금의 로컬로 지울 목록을 다시 계산해(미리보기 뒤 편집은 남는다) 묘비 없이 지운다.
+ * 그 책을 가리키는 독서 기록은 건드리지 않는다.
+ */
+export function removeStaleAdditions(remote: { rows?: unknown[]; tombstones?: unknown[] }, floorMs: number): Promise<number> {
+  return enqueue(async () => {
+    const db = getDb();
+    let count = 0;
+    await db.transaction('rw', [db.additions, db.additionTombstones], async () => {
+      const removals = findStaleAdditionRemovals(
+        { rows: await db.additions.toArray(), tombstones: await db.additionTombstones.toArray() }, remote, floorMs,
+      );
+      count = removals.rows.length + removals.tombstones.length;
+      if (removals.rows.length) await db.additions.bulkDelete(removals.rows.map((r) => r.key));
+      if (removals.tombstones.length) await db.additionTombstones.bulkDelete(removals.tombstones.map((t) => t.key));
+    });
+    return count;
   });
 }
 

@@ -378,6 +378,7 @@ test('컨트롤러: 5초 디바운스 push, 숨겨질 때 즉시 push, 한 번�
   const c = createLogSyncController({
     deps: () => dev.deps,
     run: async () => { runs++; concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent); await new Promise((r) => setImmediate(r)); concurrent--; return { status: 'on', detail: null, dropped: 0, pushed: false }; },
+    runCatalog: async () => ({ status: 'on', detail: null, dropped: 0, pushed: false }),
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length - 1; },
     clearTimer: (id) => { timers[id] = { fn: () => {}, ms: -1 }; },
   });

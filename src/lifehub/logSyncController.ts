@@ -1,7 +1,9 @@
 /**
- * 기록 동기화를 언제 돌릴지 (life-hub docs/P6_SYNC.md 7절):
- * - 앱 시작과 탭이 다시 보일 때 pull. 폴링은 하지 않는다.
- * - 기록이 바뀌면 5초 디바운스 뒤 push, 탭이 숨겨질 때도 push.
+ * 기기 동기화를 언제 돌릴지 (life-hub docs/P6_SYNC.md 7절, design/BOOK_ENTRY.md 9.1):
+ * - 문서가 둘이다: 카탈로그 추가분(catalog)과 독서 기록(logs). 한 번의 동기화는 같은 잠금 안에서 catalog → logs 차례로 돈다
+ *   (기록 패스 뒤의 완독 판정이 최신 책 목록을 보게). catalog 패스가 실패해도 기록 패스는 돈다.
+ * - 앱 시작과 탭이 다시 보일 때 둘 다 pull. 폴링은 하지 않는다.
+ * - 기록이 바뀌면 기록만, 추가분이 바뀌면 추가분만 5초 디바운스 뒤 push(책 등록은 바로). 탭이 숨겨질 때 기다리던 것을 push.
  * - 패스는 한 번에 하나만 돈다. 도는 중에 요청이 오면 끝난 뒤 한 번 더 돈다. 병합 중에는 push하지 않는다(한 패스 안에서 순서대로).
  * - 같은 브라우저의 여러 탭은 (가능하면) Web Locks로 차례를 서고, 아니어도 서버의 412 처리로 안전하다.
  */
@@ -10,24 +12,44 @@ import {
   readConfig, runLogSyncPass, setSyncEnabled, writeConfig, acknowledgeReview, STATUS_LABEL,
   type LogSyncStatus, type PassResult,
 } from './logSync';
-import { onLogsChanged } from '../domain/sync/changeSignal';
+import { acknowledgeCatalogReview, readCatalogConfig, runCatalogSyncPass } from './catalogSync';
+import { onAdditionsChanged, onLogsChanged } from '../domain/sync/changeSignal';
 import { applyReview, type ReviewPlan } from './logSyncReview';
+
+export type SyncDoc = 'logs' | 'catalog';
+const BOTH: readonly SyncDoc[] = ['catalog', 'logs'];
 
 export const DEBOUNCE_MS = 5000;
 
+export interface CatalogSyncSnapshot {
+  status: LogSyncStatus;
+  statusLabel: string;
+  detail: string | null;
+  lastSuccessAt: string | null;
+}
+
 export interface LogSyncSnapshot {
   enabled: boolean;
+  /** 두 문서를 합친 상태: 어느 쪽이든 확인이 필요하면(권한·검토·너무 큼·오류) 그것, 아니면 기록 문서의 상태 */
   status: LogSyncStatus;
   statusLabel: string;
   /** 상태 코드나 고정 문구 (문서·토큰·응답 본문은 없다) */
   detail: string | null;
   lastSuccessAt: string | null;
   deviceLabel: string;
+  /** 책 목록(추가분) 문서만의 상태 */
+  catalog: CatalogSyncSnapshot;
 }
+
+/** 확인이 필요한 상태 (설정의 Life Hub 섹션이 C가 된다), 앞일수록 먼저 보인다 */
+const ATTENTION: readonly LogSyncStatus[] = ['no_scope', 'review', 'too_large', 'error'];
 
 export interface ControllerOptions {
   deps: () => Deps;
+  /** 기록 패스 */
   run?: (deps: Deps, opts: { manual?: boolean }) => Promise<PassResult>;
+  /** 책 목록(추가분) 패스 */
+  runCatalog?: (deps: Deps, opts: { manual?: boolean }) => Promise<PassResult>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
   /** 탭 사이 차례. 없으면 바로 실행한다. */
@@ -37,28 +59,41 @@ export interface ControllerOptions {
 
 export function createLogSyncController(options: ControllerOptions) {
   const run = options.run ?? runLogSyncPass;
+  const runCatalog = options.runCatalog ?? runCatalogSyncPass;
   const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = options.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
   const withLock = options.withLock ?? (<T>(fn: () => Promise<T>) => fn());
   const debounceMs = options.debounceMs ?? DEBOUNCE_MS;
 
+  type Request = { manual: boolean; docs: Set<SyncDoc> };
   let running = false;
-  let again: false | { manual: boolean } = false;
+  let again: Request | null = null;
   let timer: unknown = null;
+  /** 디바운스 타이머가 올릴 문서 */
+  const pending = new Set<SyncDoc>();
   let last: { status: LogSyncStatus; detail: string | null } | null = null;
+  let lastCatalog: { status: LogSyncStatus; detail: string | null } | null = null;
   const listeners = new Set<() => void>();
   let cached: LogSyncSnapshot | null = null;
 
   const compute = (): LogSyncSnapshot => {
-    const config = readConfig(options.deps());
-    let status: LogSyncStatus = 'off';
-    let detail: string | null = null;
-    if (config.enabled) {
-      if (running) status = 'syncing';
-      else if (last && last.status !== 'on' && last.status !== 'off') ({ status, detail } = last);
-      else status = config.blocked ?? 'on';
-    }
-    return { enabled: config.enabled, status, statusLabel: STATUS_LABEL[status], detail, lastSuccessAt: config.lastSuccessAt, deviceLabel: config.deviceLabel };
+    const deps = options.deps();
+    const config = readConfig(deps);
+    const catalogConfig = readCatalogConfig(deps);
+    const stateOf = (result: typeof last, blocked: LogSyncStatus | null) => {
+      if (!config.enabled) return { status: 'off' as LogSyncStatus, detail: null };
+      if (running) return { status: 'syncing' as LogSyncStatus, detail: null };
+      if (result && result.status !== 'on' && result.status !== 'off') return result;
+      return { status: blocked ?? 'on', detail: null };
+    };
+    const logs = stateOf(last, config.blocked);
+    const catalog = stateOf(lastCatalog, catalogConfig.blocked);
+    const rank = (s: LogSyncStatus) => (ATTENTION.includes(s) ? ATTENTION.indexOf(s) : ATTENTION.length);
+    const { status, detail } = rank(catalog.status) < rank(logs.status) ? catalog : logs;
+    return {
+      enabled: config.enabled, status, statusLabel: STATUS_LABEL[status], detail, lastSuccessAt: config.lastSuccessAt, deviceLabel: config.deviceLabel,
+      catalog: { status: catalog.status, statusLabel: STATUS_LABEL[catalog.status], detail: catalog.detail, lastSuccessAt: catalogConfig.lastSuccessAt },
+    };
   };
   const emit = () => {
     const next = compute();
@@ -68,20 +103,38 @@ export function createLogSyncController(options: ControllerOptions) {
     }
   };
 
-  async function trigger(manual = false): Promise<void> {
+  /** 문서 하나의 패스. catalog 패스의 실패는 여기서 끝내고 기록 패스로 넘어간다. */
+  async function runCatalogSafely(manual: boolean): Promise<void> {
+    try {
+      const result = await runCatalog(options.deps(), { manual });
+      lastCatalog = { status: result.status, detail: result.detail };
+    } catch (error) {
+      console.error('책 목록 동기화 실패:', error);
+      lastCatalog = { status: 'error', detail: '책 목록을 동기화하는 중 오류가 났어요. 이 기기의 책 목록은 그대로예요.' };
+    }
+  }
+
+  async function trigger(manual: boolean, docs: Iterable<SyncDoc>): Promise<void> {
     if (running) {
-      again = { manual: manual || (again !== false && again.manual) };
+      const merged = new Set([...(again?.docs ?? []), ...docs]);
+      again = { manual: manual || (again?.manual ?? false), docs: merged };
       return;
     }
     running = true;
     emit();
     try {
       let guard = 0;
-      let next: { manual: boolean } | false = { manual };
+      let next: Request | null = { manual, docs: new Set(docs) };
       while (next && guard++ < 3) {
-        again = false;
-        const result = await withLock(() => run(options.deps(), { manual: next ? next.manual : false }));
-        last = { status: result.status, detail: result.detail };
+        again = null;
+        const req: Request = next;
+        await withLock(async () => {
+          if (req.docs.has('catalog')) await runCatalogSafely(req.manual);
+          if (req.docs.has('logs')) {
+            const result = await run(options.deps(), { manual: req.manual });
+            last = { status: result.status, detail: result.detail };
+          }
+        });
         next = again;
       }
     } catch (error) {
@@ -96,6 +149,13 @@ export function createLogSyncController(options: ControllerOptions) {
   const clearPending = () => {
     if (timer !== null) clearTimer(timer);
     timer = null;
+    pending.clear();
+  };
+  /** 기다리던 문서를 꺼내고 타이머를 멈춘다 */
+  const takePending = (): SyncDoc[] => {
+    const docs = [...pending];
+    clearPending();
+    return docs;
   };
 
   return {
@@ -106,52 +166,67 @@ export function createLogSyncController(options: ControllerOptions) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    /** 앱 시작·탭이 다시 보일 때 */
+    /** 앱 시작·탭이 다시 보일 때: 두 문서 모두 */
     pull(): Promise<void> {
-      return readConfig(options.deps()).enabled ? trigger(false) : Promise.resolve();
+      if (!readConfig(options.deps()).enabled) return Promise.resolve();
+      return trigger(false, [...new Set([...takePending(), ...BOTH])]);
     },
-    /** 로컬 기록이 바뀌었다: 5초 뒤 push */
-    markDirty(): void {
-      if (!readConfig(options.deps()).enabled) return;
+    /**
+     * 로컬이 바뀌었다: 그 문서를 5초 뒤 push. immediate면 기다리지 않는다(책 등록).
+     * 기다리는 동안 다른 문서가 바뀌면 함께 올린다.
+     */
+    markDirty(doc: SyncDoc = 'logs', opts: { immediate?: boolean } = {}): Promise<void> {
+      if (!readConfig(options.deps()).enabled) return Promise.resolve();
+      const docs = new Set([...pending, doc]);
+      if (opts.immediate) {
+        clearPending();
+        return trigger(false, docs);
+      }
       clearPending();
+      for (const d of docs) pending.add(d);
       timer = setTimer(() => {
         timer = null;
-        void trigger(false);
+        const due = [...pending];
+        pending.clear();
+        void trigger(false, due);
       }, debounceMs);
+      return Promise.resolve();
     },
     /** 탭이 숨겨진다: 기다리던 push가 있으면 지금 한다 */
     flush(): Promise<void> {
       if (timer === null) return Promise.resolve();
-      clearPending();
-      return trigger(false);
+      return trigger(false, takePending());
     },
-    /** 「지금 동기화」 */
+    /** 「지금 동기화」: 두 문서 모두 */
     syncNow(): Promise<void> {
       clearPending();
-      return trigger(true);
+      return trigger(true, BOTH);
     },
     setEnabled(enabled: boolean): void {
       setSyncEnabled(options.deps(), enabled);
       last = null;
+      lastCatalog = null;
       if (!enabled) clearPending();
       emit();
-      if (enabled) void trigger(true);
+      if (enabled) void trigger(true, BOTH);
     },
     setDeviceLabel(label: string): void {
       writeConfig(options.deps(), { deviceLabel: label });
       emit();
     },
     /**
-     * 오래 쉰 기기의 검토를 확인된 계획대로 적용하고, 검토 상태를 풀고, 바로 한 번 동기화한다.
+     * 오래 쉰 기기의 검토(기록·책 목록 중 검토가 필요한 것)를 확인된 계획대로 적용하고, 검토 상태를 풀고, 바로 한 번 동기화한다.
      * 검토 상태를 푸는 길은 이것뿐이다. 적용이 실패하면 상태를 그대로 두고 오류를 던진다.
      */
     async completeReview(plan: ReviewPlan): Promise<void> {
       clearPending();
       await withLock(() => applyReview(plan));
-      acknowledgeReview(options.deps());
+      if (plan.logsInReview !== false) acknowledgeReview(options.deps());
+      if (plan.catalog) acknowledgeCatalogReview(options.deps());
       last = null;
+      lastCatalog = null;
       emit();
-      await trigger(true);
+      await trigger(true, BOTH);
     },
     stop(): void {
       clearPending();
@@ -192,7 +267,8 @@ export function startLogSync(): void {
   started = true;
   ensureSyncOn(browserDeps());
   const controller = getLogSyncController();
-  onLogsChanged(() => controller.markDirty());
+  onLogsChanged(() => void controller.markDirty('logs'));
+  onAdditionsChanged(({ immediate }) => void controller.markDirty('catalog', { immediate }));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void controller.pull();
     else void controller.flush();

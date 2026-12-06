@@ -16,6 +16,7 @@ import {
   type AdditionsImportPlan, type ImportPlan, type ImportSource,
 } from '../domain/backup/backup';
 import type { LogRecord } from '../domain/logs/records';
+import type { AdditionKind, AdditionRow } from '../catalog/additions';
 import { getLogSyncController } from '../lifehub/logSyncController';
 import { prepareReview, type ReviewPlan } from '../lifehub/logSyncReview';
 import { parseVolumeRef } from '../domain/books/identity';
@@ -355,9 +356,19 @@ function ImportPreview({
 
 
 const REVIEW_TYPE_LABEL: Record<LogRecord['logType'], string> = { volume: '권 기록', set_completion: '판본 완독', series_completion: '시리즈 완독' };
+const ADDITION_KIND_LABEL: Record<AdditionKind, string> = { work: '작품', edition: '판본', series: '시리즈', author: '저자' };
+
+/** 책 목록(추가분) 행 한 줄: 「작품 · 가상의 책」, 판본은 「판본 · 출판사 2권」 */
+function additionLabel(r: AdditionRow): string {
+  const row = r.row as unknown as Record<string, unknown>;
+  const text = r.kind === 'edition'
+    ? [row.publisher, row.volume_number ? `${String(row.volume_number)}권` : null].filter(Boolean).join(' ')
+    : r.kind === 'author' ? row.name : row.title;
+  return `${ADDITION_KIND_LABEL[r.kind]} · ${typeof text === 'string' && text ? text : r.id}`;
+}
 
 /**
- * 180일 넘게 쉰 기기의 검토. 서버 문서를 읽어 「다른 기기에서 지워진 것으로 보이는 기록」과 나머지 병합 결과를 보여 주고,
+ * 180일 넘게 쉰 기기의 검토. 서버 문서(기록·책 목록 중 검토가 필요한 것)를 읽어 「다른 기기에서 지워진 것으로 보이는 기록·책」과 나머지 병합 결과를 보여 주고,
  * 확인한 뒤에만 적용한다. 취소하면 아무것도 바꾸지 않는다. 검토 상태를 푸는 길은 「적용하고 동기화」뿐이다.
  */
 function StaleReviewPanel() {
@@ -397,10 +408,13 @@ function StaleReviewPanel() {
 
   async function apply() {
     if (!plan) return;
+    const logCount = plan.removals.logs.length;
+    const bookCount = plan.catalog?.removals.rows.length ?? 0;
+    const what = [logCount ? `기록 ${logCount}개` : '', bookCount ? `책 목록 행 ${bookCount}개` : ''].filter(Boolean).join('와 ');
     const ok = await confirm({
       title: '검토 내용을 적용할까요?',
-      description: plan.removals.logs.length
-        ? `다른 기기에서 지워진 것으로 보이는 기록 ${plan.removals.logs.length}개를 이 기기에서 지우고, 나머지를 서버와 합친 뒤 동기화합니다. 지운 기록은 되돌릴 수 없으니 백업을 먼저 내려받았는지 확인하세요.`
+      description: what
+        ? `다른 기기에서 지워진 것으로 보이는 ${what}를 이 기기에서 지우고, 나머지를 서버와 합친 뒤 동기화합니다. 지운 것은 되돌릴 수 없으니 백업을 먼저 내려받았는지 확인하세요.`
         : '서버와 합친 뒤 동기화를 다시 시작합니다.',
       confirmLabel: '적용하고 동기화',
     });
@@ -422,7 +436,7 @@ function StaleReviewPanel() {
   if (!plan) {
     return (
       <div className="rounded-control bg-paper-sunken p-3 text-[13px] text-ink-soft">
-        <p>이 기기는 180일 넘게 동기화하지 않아 자동으로 합치지 않았어요. 서버 문서를 검토한 뒤에만 동기화를 다시 시작할 수 있어요.</p>
+        <p>이 기기는 180일 넘게 동기화하지 않아 자동으로 합치지 않았어요(기록이나 책 목록). 서버 문서를 검토한 뒤에만 동기화를 다시 시작할 수 있어요.</p>
         <button type="button" disabled={busy} onClick={() => void start()} className="btn btn-secondary btn-sm mt-2">
           {busy && <Spinner />}서버 문서 검토
         </button>
@@ -431,18 +445,16 @@ function StaleReviewPanel() {
     );
   }
 
-  const { removals, summary, skipped } = plan;
+  const { removals, summary, skipped, catalog } = plan;
+  const skippedText = (why: NonNullable<ReviewPlan['skipped']>) => (why === 'no-server-doc'
+    ? '서버에 동기화 문서가 아직 없어서 아무것도 지우지 않아요.'
+    : '이 기기가 마지막으로 본 서버 시각을 알 수 없어서 아무것도 지우지 않아요.');
   return (
     <div className="rounded-control bg-paper-sunken p-4 text-[13px] text-ink-soft">
       <h3 className="font-serif text-[16px] font-bold text-ink">서버 문서 검토</h3>
+      {plan.logsInReview && (<>
       <p className="mt-3 font-semibold text-ink">다른 기기에서 지워진 것으로 보이는 기록 {removals.logs.length}개</p>
-      {skipped && (
-        <p className="mt-1 text-ink-muted">
-          {skipped === 'no-server-doc'
-            ? '서버에 동기화 문서가 아직 없어서 아무것도 지우지 않아요.'
-            : '이 기기가 마지막으로 본 서버 시각을 알 수 없어서 아무것도 지우지 않아요.'}
-        </p>
-      )}
+      {skipped && <p className="mt-1 text-ink-muted">{skippedText(skipped)}</p>}
       {removals.logs.length > 0 && (
         <>
           <p className="mt-1 text-ink-muted">마지막 동기화 이후 바뀌지 않았고 서버에 흔적이 없는 기록이에요. 적용하면 이 기기에서만 지워지고, 묘비는 남기지 않아요.</p>
@@ -461,6 +473,27 @@ function StaleReviewPanel() {
       )}
       <p className="mt-4 font-semibold text-ink">나머지 병합 결과</p>
       <p className="mt-1">서버에서 새로 들어오는 기록 {summary.added}개 · 내용이 바뀌는 기록 {summary.updated}개 · 서버에 밀려 사라지는 기록 {summary.removed}개</p>
+      </>)}
+      {catalog && (
+        <div className={plan.logsInReview ? 'mt-5 border-t border-line pt-4' : ''}>
+          <p className="mt-3 font-semibold text-ink">책 목록(추가분): 다른 기기에서 지워진 것으로 보이는 행 {catalog.removals.rows.length}개</p>
+          {catalog.skipped && <p className="mt-1 text-ink-muted">{skippedText(catalog.skipped)}</p>}
+          {catalog.removals.rows.length > 0 && (
+            <>
+              <p className="mt-1 text-ink-muted">마지막 동기화 이후 바뀌지 않았고 서버에 흔적이 없는 책이에요. 이 기기에서만 지워지고, 그 책을 가리키는 독서 기록은 지우지 않아요.</p>
+              <ul className="mt-2 max-h-56 divide-y divide-line overflow-auto rounded-control border border-line">
+                {catalog.removals.rows.map((r) => (
+                  <li key={r.key} className="px-3 py-1.5">
+                    <span className="text-ink">{additionLabel(r)}</span>
+                    <span className="ml-2 text-[12px] text-ink-faint">{formatDateTime(r.updatedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="mt-2">서버에서 새로 들어오는 행 {catalog.summary.added}개 · 내용이 바뀌는 행 {catalog.summary.updated}개 · 서버에 밀려 사라지는 행 {catalog.summary.removed}개</p>
+        </div>
+      )}
 
       {error && <p role="alert" className="mt-3 text-seal">{error}</p>}
       <div className="mt-4 flex flex-wrap gap-2">

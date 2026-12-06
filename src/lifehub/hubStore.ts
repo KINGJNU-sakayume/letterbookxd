@@ -92,10 +92,13 @@ export async function runProposalSync(): Promise<void> {
   }
 }
 
-/** 「지금 동기화」: 제안 가져오기 다음 기기 동기화 한 번 */
+/**
+ * 「지금 동기화」: 기기 동기화(책 목록 → 기록) 다음 제안 가져오기 (design/BOOK_ENTRY.md 9.1).
+ * 제안을 맞출 때 다른 기기에서 더한 책을 먼저 알고 있게 한다.
+ */
 export async function syncNowAll(): Promise<void> {
-  await runProposalSync();
   await getLogSyncController().syncNow();
+  await runProposalSync();
 }
 
 /** 기존 연결 시작 (Life Hub 연결 · 다시 연결) */
@@ -164,6 +167,9 @@ export function startLifeHub(goToSettings: () => void): void {
 const controller = () => getLogSyncController();
 const subscribeSnap = (fn: () => void) => controller().subscribe(fn);
 const getSnap = () => controller().snapshot();
+
+/** 기기 동기화 상태 (두 문서) */
+export const useSyncSnapshot = () => useSyncExternalStore(subscribeSnap, getSnap, getSnap);
 
 /** 설정의 Life Hub 섹션이 보일 상태 */
 export function useHubView(): HubView {
