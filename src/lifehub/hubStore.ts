@@ -9,14 +9,18 @@ import { useCatalogStore, type CatalogEdition } from '../store/catalogStore';
 import { autoPlan } from './resolve';
 import { recordProposal } from './apply';
 import {
-  autoApplyEnabled, beginConnect, browserDeps, completeStoredCallback, disconnect, isConnected, LifeHubError,
-  mayHaveSyncScope, rejectLocally, sync, type ReadingProposal,
+  autoApplyEnabled, beginConnect, browserDeps, completeStoredCallback, disconnect, isBookEntry, isConnected, LifeHubError,
+  mayHaveSyncScope, onBookReceiptsReady, rejectLocally, sync, type BookEntryProposal, type Proposal,
 } from './remote';
+import { autoApplyReasons } from './bookEntry';
+import { applyBookEntry, fillEditions, hasLookupKey, lookupBiblio, planFor, type BiblioLookup } from './bookEntryApply';
 import { ensureSyncOn, getLogSyncController } from './logSyncController';
 import { deriveHubView, type HubView } from './hubStatus';
 
 interface HubState {
-  proposals: ReadingProposal[];
+  proposals: Proposal[];
+  /** 자동 반영하지 못한 카드 승인 책 등록의 이유 (제안 key → 한 줄들) */
+  bookReasons: Record<string, string[]>;
   /** 제안 가져오기 중 */
   syncing: boolean;
   message: string | null;
@@ -26,7 +30,7 @@ interface HubState {
   rev: number;
 }
 
-export const useHubStore = create<HubState>(() => ({ proposals: [], syncing: false, message: null, lost: false, rev: 0 }));
+export const useHubStore = create<HubState>(() => ({ proposals: [], bookReasons: {}, syncing: false, message: null, lost: false, rev: 0 }));
 
 const set = (patch: Partial<HubState>) => useHubStore.setState(patch);
 const volumeLabel = (e: CatalogEdition) => (e.volume_number && e.volume_number !== '1' ? ` ${e.volume_number}권` : '');
@@ -39,6 +43,50 @@ export function refreshConnection(): void {
   if (now) set({ lost: false });
   if (wasConnected !== now) set({ rev: useHubStore.getState().rev + 1 });
   wasConnected = now;
+}
+
+/** 같은 세션에서 같은 제안의 서지를 다시 묻지 않는다 (제안 key → 조회 결과) */
+const biblioCache = new Map<string, BiblioLookup>();
+
+/**
+ * 카드에서 승인된 책 등록 중 하나로 정해지는 것을 등록한다 (design/BOOK_ENTRY.md 4.5).
+ * 막히면 이유를 bookReasons에 남기고 목록에 그대로 둔다. 등록한 책 제목들을 돌려준다.
+ */
+async function autoApplyBookEntries(entries: BookEntryProposal[]): Promise<string[]> {
+  const deps = browserDeps();
+  const reasons: Record<string, string[]> = {};
+  const registered: string[] = [];
+  const candidates = entries.filter((p) => p.status === 'approved' && !p.needsAppReview && autoApplyEnabled(deps));
+  for (const p of entries) {
+    if (p.status === 'approved' && !candidates.includes(p))
+      reasons[p.key] = [p.needsAppReview ? 'Life Hub가 책장에서 확인하라고 했어요' : '자동 반영이 꺼져 있어요'];
+  }
+  if (candidates.length) {
+    // 다른 기기가 이미 넣은 책을 모른 채 새로 만들지 않게 책 목록을 먼저 받는다
+    const catalogFresh = await getLogSyncController().pullCatalog();
+    const hasKey = await hasLookupKey();
+    for (const p of candidates) {
+      try {
+        const { ids, plan, catalog } = await planFor(p);
+        const ctx = { autoApply: true, catalogFresh, hasLookupKey: hasKey };
+        const before = autoApplyReasons(p, plan, ctx).filter((r) => r !== '서지 정보를 아직 찾지 않았어요');
+        if (before.length) { reasons[p.key] = before; continue; }
+        const biblio = biblioCache.get(p.key) ?? (await lookupBiblio(p, plan));
+        biblioCache.set(p.key, biblio);
+        const picks = Object.fromEntries(Object.entries(biblio.results).map(([role, r]) => [role, r.kind === 'auto' ? r.pick : null]));
+        const filled = fillEditions(plan, picks, biblio.covers, catalog);
+        const after = autoApplyReasons(p, filled.isbnTaken.length ? { ...plan, blockers: [...plan.blockers, 'isbn_exists'] } : plan, ctx, biblio.results);
+        if (after.length) { reasons[p.key] = after; continue; }
+        const result = await applyBookEntry(p, ids, plan, filled.rows, deps);
+        if (!result.alreadyApplied) registered.push(p.work.title);
+      } catch (err) {
+        console.error('책 등록 자동 반영 실패:', err);
+        reasons[p.key] = ['등록하는 중 오류가 났어요'];
+      }
+    }
+  }
+  set({ bookReasons: reasons });
+  return registered;
 }
 
 // One sync at a time (a card approval must never be recorded twice); a request meanwhile runs once after it.
@@ -58,11 +106,21 @@ export async function runProposalSync(): Promise<void> {
     const catalog = useCatalogStore.getState();
     const works = catalog.status === 'ready' ? catalog.works : undefined;
     let result = await sync(browserDeps(), works);
+    // Claude-card book entries that are clear are registered first (a reading record may wait for that book).
+    const registered = await autoApplyBookEntries(result.proposals.filter(isBookEntry));
+    if (registered.length) {
+      toast(`Claude에서 승인한 책을 책장에 등록했습니다: ${registered.map((t) => `「${t}」`).join(', ')}`);
+      // 올린 뒤에 영수증이 나간다 (책 목록 동기화가 꺼져 있으면 바로)
+      await getLogSyncController().markDirty('catalog', { immediate: true });
+      result = await sync(browserDeps(), useCatalogStore.getState().status === 'ready' ? useCatalogStore.getState().works : works);
+    }
     // Claude-card approvals whose book is clear are recorded now, then their receipts go out.
     const recorded: string[] = [];
-    if (works) {
+    const worksNow = useCatalogStore.getState().status === 'ready' ? useCatalogStore.getState().works : works;
+    if (worksNow) {
       for (const p of result.proposals) {
-        const plan = autoPlan(p, works, autoApplyEnabled(browserDeps()));
+        if (isBookEntry(p)) continue;
+        const plan = autoPlan(p, worksNow, autoApplyEnabled(browserDeps()));
         if (!plan) continue;
         const ok = await recordProposal(p.key, plan.work, plan.publisher, plan.edition, {
           state: p.state, page: p.currentPage, rating: p.rating, liked: p.liked, date: p.date,
@@ -71,7 +129,7 @@ export async function runProposalSync(): Promise<void> {
       }
       if (recorded.length) {
         toast(`Claude에서 승인한 책을 기록했습니다: ${recorded.map((t) => `「${t}」`).join(', ')}`);
-        result = await sync(browserDeps(), works);
+        result = await sync(browserDeps(), worksNow);
       }
     }
     set({
@@ -118,11 +176,42 @@ export function disconnectLifeHub(): void {
   set({ proposals: [], lost: false, message: 'Life Hub 연결을 해제했습니다.', rev: useHubStore.getState().rev + 1 });
 }
 
-export function rejectProposal(p: ReadingProposal): void {
+export function rejectProposal(p: Proposal): void {
   rejectLocally(p.key, browserDeps());
   set({ proposals: useHubStore.getState().proposals.filter((x) => x.key !== p.key) });
   toast('제안을 거절했습니다. 기록은 바뀌지 않았습니다.');
   void runProposalSync();
+}
+
+/** 책 등록 검토 화면에서 등록한 뒤: 올리고(영수증은 그 뒤) 목록에서 뺀다 */
+export async function markBookRegistered(key: string): Promise<void> {
+  set({ proposals: useHubStore.getState().proposals.filter((x) => x.key !== key) });
+  await getLogSyncController().markDirty('catalog', { immediate: true });
+  await runProposalSync();
+}
+
+/**
+ * 책 목록이 바뀌면(다른 기기에서 온 책 포함) 이미 받아 둔 독서 기록 제안을 네트워크 없이 다시 맞춘다 (4.8).
+ * 기록이 생겼으면 영수증을 위해 한 번 동기화한다.
+ */
+async function reresolveReadingProposals(): Promise<void> {
+  const { works, status } = useCatalogStore.getState();
+  if (status !== 'ready' || running) return;
+  const recorded: string[] = [];
+  for (const p of useHubStore.getState().proposals) {
+    if (isBookEntry(p)) continue;
+    const plan = autoPlan(p, works, autoApplyEnabled(browserDeps()));
+    if (!plan) continue;
+    const ok = await recordProposal(p.key, plan.work, plan.publisher, plan.edition, {
+      state: p.state, page: p.currentPage, rating: p.rating, liked: p.liked, date: p.date,
+    }).catch(() => false);
+    if (ok) recorded.push(p.key);
+  }
+  if (recorded.length) {
+    set({ proposals: useHubStore.getState().proposals.filter((x) => !recorded.includes(x.key)) });
+    toast(`Claude에서 승인한 기록 ${recorded.length}건을 반영했습니다.`);
+    void runProposalSync();
+  }
 }
 
 /** 검토 대화상자에서 기록한 뒤 */
@@ -159,9 +248,13 @@ export function startLifeHub(goToSettings: () => void): void {
     .catch((e: unknown) => set({ message: e instanceof Error ? e.message : 'Life Hub에 연결하지 못했습니다.' }));
 
   // The catalogue loads on its own; once it is there, share it and record clear card approvals.
+  // Later changes (a book registered here or on another device) re-check the proposals already fetched, offline.
   useCatalogStore.subscribe((s, prev) => {
     if (s.status === 'ready' && prev.status !== 'ready') void runProposalSync();
+    else if (s.status === 'ready' && s.works !== prev.works) void reresolveReadingProposals();
   });
+  // A catalogue upload finished: receipts for books registered before it can go now.
+  onBookReceiptsReady(() => void runProposalSync());
 }
 
 const controller = () => getLogSyncController();

@@ -75,6 +75,9 @@ export function createLogSyncController(options: ControllerOptions) {
   let lastCatalog: { status: LogSyncStatus; detail: string | null } | null = null;
   const listeners = new Set<() => void>();
   let cached: LogSyncSnapshot | null = null;
+  /** 지금 도는 패스(와 그 뒤에 이어 도는 것)가 모두 끝나면 풀린다 */
+  let idleWaiters: Array<() => void> = [];
+  const whenIdle = () => (running ? new Promise<void>((resolve) => idleWaiters.push(resolve)) : Promise.resolve());
 
   const compute = (): LogSyncSnapshot => {
     const deps = options.deps();
@@ -143,6 +146,9 @@ export function createLogSyncController(options: ControllerOptions) {
     } finally {
       running = false;
       emit();
+      const waiters = idleWaiters;
+      idleWaiters = [];
+      for (const w of waiters) w();
     }
   }
 
@@ -196,6 +202,18 @@ export function createLogSyncController(options: ControllerOptions) {
     flush(): Promise<void> {
       if (timer === null) return Promise.resolve();
       return trigger(false, takePending());
+    },
+    /**
+     * 책 목록만 지금 받아 온다 (책 등록 자동 반영 전에: 다른 기기가 이미 넣은 책을 모른 채 새로 만들지 않게).
+     * 받아 왔으면, 또는 이 기기가 책 목록을 동기화하지 않으면 true.
+     */
+    async pullCatalog(): Promise<boolean> {
+      const deps = options.deps();
+      if (!readConfig(deps).enabled) return true;
+      await trigger(false, ['catalog']);
+      await whenIdle();
+      if (readCatalogConfig(deps).blocked === 'no_scope') return true;
+      return lastCatalog?.status === 'on';
     },
     /** 「지금 동기화」: 두 문서 모두 */
     syncNow(): Promise<void> {

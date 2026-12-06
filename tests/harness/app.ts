@@ -73,3 +73,14 @@ export { promoteBundledAdditions, pruneStoredAdditionTombstones, removeStaleAddi
 export { findStaleAdditionRemovals, summarizeAdditionsMerge } from '../../src/domain/sync/staleReview';
 export { onAdditionsChanged, notifyAdditionsChanged } from '../../src/domain/sync/changeSignal';
 export { buildCatalogRefs, catalogRefs, refsUsage, REF_BODY_MAX, REF_NOTICE_RATIO } from '../../src/lifehub/remote';
+export {
+  uuidv5, ADDITIONS_NS, ADDITIONS_NS_URL, NAMESPACE_URL, NAMESPACE_DNS, normAuthor, editionRole, authorIdFor, deriveBookEntryIds,
+} from '../../src/lifehub/uuid5';
+export {
+  parseBookEntry, parseInboxItem, isBookEntry, rememberBookReceipt, markBookReceiptsReady, bookReceipts, onBookReceiptsReady,
+  sync as lifehubSync,
+} from '../../src/lifehub/remote';
+export {
+  planBookEntry, chooseBiblio, withBiblio, isbnOwner, bookEntryPuts, planWorkId, autoApplyReasons, describeBookEntry,
+} from '../../src/lifehub/bookEntry';
+export { appliedWorkId, applyBookEntry, fillEditions, catalogSyncActive, bookEntryIds, planFor } from '../../src/lifehub/bookEntryApply';
