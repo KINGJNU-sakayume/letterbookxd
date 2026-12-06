@@ -264,14 +264,15 @@ function hasSyncScope(deps: Pick<Deps, 'storage'>): boolean {
 }
 
 /**
- * A request to the sync resource (`/letterbookxd/v1/sync`, `path` '' or '/meta').
+ * A request to the sync resource (`/letterbookxd/v1/sync`, `path` '' or '/meta' for the reading-log document,
+ * '/catalog' or '/catalog/meta' for the catalogue additions, design/BOOK_ENTRY.md 9.1).
  * 403 + `WWW-Authenticate: ... error="insufficient_scope"` means the token has the inbox scope only: the token stays
  * (the inbox still works with it) and a 'no_scope' error is thrown. If the browser cannot read that header (CORS
  * exposes only some headers) and the sync scope is not confirmed in the token, it is treated the same way (the token is kept). Any other
  * 403, and a 401 that survives a refresh, end the connection exactly like api().
  */
 export async function syncRequest(
-  deps: Deps, method: 'GET' | 'PUT', path: '' | '/meta', init: { headers?: Record<string, string>; body?: string } = {},
+  deps: Deps, method: 'GET' | 'PUT', path: '' | '/meta' | '/catalog' | '/catalog/meta', init: { headers?: Record<string, string>; body?: string } = {},
 ): Promise<Response> {
   const send = async (token: string) => {
     try {
@@ -389,23 +390,78 @@ const REF_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
 const volumeNumber = (v: string | null) => parseInt(v || '1', 10) || 1;
 
+/** Life Hub's limits for one reference list (life-hub src/inbox/api.js REF_LIMITS, raised for 책장's works by `refLimits`). */
+export const REF_ITEMS_MAX = 500;
+/** Characters of the whole request body `{ revision, items }`. */
+export const REF_BODY_MAX = 32768;
+/** Above this share of REF_BODY_MAX the settings show a notice (design/BOOK_ENTRY.md 9.4, owner decision). */
+export const REF_NOTICE_RATIO = 0.7;
+const REF_FIELD_MAX = { works: { label: 200, group: 100 }, editions: { label: 80, group: 40 } } as const;
+const BODY_OVERHEAD = JSON.stringify({ revision: Number.MAX_SAFE_INTEGER, items: [] }).length;
+
+export interface RefUsage {
+  /** The larger list's body length over REF_BODY_MAX */
+  ratio: number;
+  /** Items left out because they were too long or did not fit */
+  skipped: number;
+}
+
+/** One list, kept inside the item count and body length; an item that does not fit is left out, never cut. */
+function refList(kind: keyof typeof REF_FIELD_MAX) {
+  const items: RefItem[] = [];
+  let chars = BODY_OVERHEAD;
+  let skipped = 0;
+  return {
+    items,
+    get chars() { return chars; },
+    get skipped() { return skipped; },
+    add(item: RefItem) {
+      const max = REF_FIELD_MAX[kind];
+      const cost = JSON.stringify(item).length + (items.length ? 1 : 0);
+      if (!item.label || item.label.length > max.label || (item.group !== undefined && item.group.length > max.group) ||
+          items.length >= REF_ITEMS_MAX || chars + cost > REF_BODY_MAX) {
+        skipped++;
+        return;
+      }
+      items.push(item);
+      chars += cost;
+    },
+  };
+}
+
 /**
  * The catalogue as Life Hub reference lists: works {id, title, author} and editions {id, publisher,
- * "<work id>/<volume>"}. Public catalogue data only, never reading logs.
+ * "<work id>/<volume>"}, with how full they are. Public catalogue data only, never reading logs.
+ * A work whose title (200) or author (100) is too long is left out rather than cut, so a card never matches a cut title.
  */
-export function catalogRefs(works: RefWork[]): { works: RefItem[]; editions: RefItem[] } {
-  const out = { works: [] as RefItem[], editions: [] as RefItem[] };
-  for (const w of works) {
-    if (!REF_ID.test(w.id) || !w.title.trim() || out.works.length >= 500) continue;
-    const author = clip(w.author.trim(), 40);
-    out.works.push(author ? { id: w.id, label: clip(w.title.trim(), 80), group: author } : { id: w.id, label: clip(w.title.trim(), 80) });
-    for (const e of w.editions) {
-      const group = `${w.id}/${volumeNumber(e.volume_number)}`;
-      if (!REF_ID.test(e.id) || group.length > 40 || out.editions.length >= 500) continue;
-      out.editions.push({ id: e.id, label: clip((e.publisher ?? '').trim() || '출판사 없음', 80), group });
+export function buildCatalogRefs(works: RefWork[]): { works: RefItem[]; editions: RefItem[]; usage: RefUsage } {
+  const w = refList('works');
+  const e = refList('editions');
+  for (const work of works) {
+    if (!REF_ID.test(work.id) || !work.title.trim()) continue;
+    const author = work.author.trim();
+    w.add(author ? { id: work.id, label: work.title.trim(), group: author } : { id: work.id, label: work.title.trim() });
+    for (const ed of work.editions) {
+      if (!REF_ID.test(ed.id)) continue;
+      e.add({ id: ed.id, label: clip((ed.publisher ?? '').trim() || '출판사 없음', 80), group: `${work.id}/${volumeNumber(ed.volume_number)}` });
     }
   }
-  return out;
+  return {
+    works: w.items, editions: e.items,
+    usage: { ratio: Math.max(w.chars, e.chars) / REF_BODY_MAX, skipped: w.skipped + e.skipped },
+  };
+}
+
+export function catalogRefs(works: RefWork[]): { works: RefItem[]; editions: RefItem[] } {
+  const { works: w, editions } = buildCatalogRefs(works);
+  return { works: w, editions };
+}
+
+const USAGE_KEY = 'letterbookxd.lifehub.refs.usage.v1';
+/** How full the last shared lists were (null before the first upload). */
+export function refsUsage(deps: Pick<Deps, 'storage'>): RefUsage | null {
+  const v = readJson<RefUsage>(deps.storage, USAGE_KEY);
+  return v && typeof v.ratio === 'number' && typeof v.skipped === 'number' ? v : null;
 }
 
 const REFS_KEY = 'letterbookxd.lifehub.refs.v1';
@@ -425,7 +481,8 @@ async function uploadRef(kind: 'works' | 'editions', items: RefItem[], deps: Dep
   return true;
 }
 export async function uploadCatalogRefs(works: RefWork[], deps: Deps): Promise<boolean> {
-  const refs = catalogRefs(works);
+  const refs = buildCatalogRefs(works);
+  deps.storage.setItem(USAGE_KEY, JSON.stringify(refs.usage));
   const a = await uploadRef('works', refs.works, deps);
   const b = await uploadRef('editions', refs.editions, deps);
   return a && b;

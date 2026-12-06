@@ -97,7 +97,7 @@ export function acknowledgeReview(deps: Pick<Deps, 'storage' | 'now'>): LogSyncC
   return writeConfig(deps, { blocked: null, lastSuccessAt: new Date(deps.now()).toISOString() });
 }
 
-const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 export interface RemoteDoc {
   version: number;
@@ -106,16 +106,17 @@ export interface RemoteDoc {
   doc: { logs: unknown[]; tombstones: unknown[] };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-class Stop extends Error {
+/** 패스를 멈추는 결과 (catalogSync도 쓴다) */
+export class Stop extends Error {
   result: PassResult;
   constructor(result: PassResult) {
     super(result.status);
     this.result = result;
   }
 }
-const stop = (status: LogSyncStatus, detail: string | null): Stop => new Stop({ status, detail, dropped: 0, pushed: false });
+export const stop = (status: LogSyncStatus, detail: string | null): Stop => new Stop({ status, detail, dropped: 0, pushed: false });
 
 /** GET /sync. 404면 null(문서 없음). */
 async function fetchRemote(deps: Deps): Promise<RemoteDoc | null> {
@@ -135,9 +136,12 @@ async function fetchRemote(deps: Deps): Promise<RemoteDoc | null> {
   };
 }
 
-async function fetchMeta(deps: Deps): Promise<{ sha256: string; version: number } | null | 'unknown'> {
+/** 동기화 문서의 경로: '' = 기록 문서, '/catalog' = 카탈로그 추가분 문서 */
+export type SyncDocPath = '' | '/catalog';
+
+export async function fetchMeta(deps: Deps, path: SyncDocPath = ''): Promise<{ sha256: string; version: number } | null | 'unknown'> {
   try {
-    const response = await syncRequest(deps, 'GET', '/meta');
+    const response = await syncRequest(deps, 'GET', path === '' ? '/meta' : '/catalog/meta');
     if (response.status === 404) return null;
     if (!response.ok) return 'unknown';
     const body: unknown = await response.json().catch(() => null);
@@ -148,20 +152,22 @@ async function fetchMeta(deps: Deps): Promise<{ sha256: string; version: number 
   }
 }
 
-type PutOutcome =
+export type PutOutcome =
   | { kind: 'ok'; version: number; writtenAt: string | null }
   | { kind: 'stale'; current: { version: number; sha256: string } | null }
-  | { kind: 'unknown' };
+  | { kind: 'unknown' }
+  /** 404: 이 문서 경로가 없는 Life Hub (예: 책 목록 문서를 아직 모르는 배포) */
+  | { kind: 'not_found' };
 
 /** PUT. 응답을 받지 못했거나 5xx면 'unknown' (서버에 반영됐는지 모른다). */
-async function putDoc(deps: Deps, body: string, baseVersion: number | null, label: string | null): Promise<PutOutcome> {
+export async function putDoc(deps: Deps, body: string, baseVersion: number | null, label: string | null, path: SyncDocPath = ''): Promise<PutOutcome> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json; charset=utf-8' };
   if (baseVersion === null) headers['If-None-Match'] = '*';
   else headers['If-Match'] = `"${baseVersion}"`;
   if (label) headers['X-Device-Label'] = label;
   let response: Response;
   try {
-    response = await syncRequest(deps, 'PUT', '', { headers, body });
+    response = await syncRequest(deps, 'PUT', path, { headers, body });
   } catch (error) {
     if (error instanceof LifeHubError && error.kind === 'network') return { kind: 'unknown' };
     throw error;
@@ -182,6 +188,7 @@ async function putDoc(deps: Deps, body: string, baseVersion: number | null, labe
   if (response.status === 400 || response.status === 415 || response.status === 428)
     throw stop('error', `동기화 요청이 거부됐어요 (${response.status}). 앱 오류일 수 있어요.`);
   if (response.status >= 500 || response.status === 429) return { kind: 'unknown' };
+  if (response.status === 404) return { kind: 'not_found' };
   throw stop('error', `Life Hub가 동기화를 거절했어요 (${response.status})`);
 }
 
@@ -252,6 +259,7 @@ export async function runLogSyncPass(deps: Deps, opts: { manual?: boolean } = {}
         if (outcome.writtenAt) await noteServerTime(db, outcome.writtenAt);
         return done(deps, outcome.version, dropped, true);
       }
+      if (outcome.kind === 'not_found') throw stop('error', 'Life Hub가 동기화를 거절했어요 (404)');
       if (outcome.kind === 'stale') {
         // 내가 보낸 것이 이미 반영된 응답 유실이면 성공
         if (outcome.current?.sha256 === sha) return done(deps, outcome.current.version, dropped, true);

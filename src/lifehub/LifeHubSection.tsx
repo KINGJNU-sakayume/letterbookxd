@@ -6,9 +6,10 @@ import { Spinner } from '../components/ui/States';
 import { toast } from '../store/toastStore';
 import { getLogSyncController } from './logSyncController';
 import { normalizeDeviceLabel, readConfig } from './logSync';
-import { autoApplyEnabled, browserDeps, connectAvailable, setAutoApply } from './remote';
-import { connectLifeHub, disconnectLifeHub, syncNowAll, useHubStore, useHubView } from './hubStore';
-import type { HubCause } from './hubStatus';
+import { autoApplyEnabled, browserDeps, connectAvailable, refsUsage, REF_NOTICE_RATIO, setAutoApply } from './remote';
+import { connectLifeHub, disconnectLifeHub, syncNowAll, useHubStore, useHubView, useSyncSnapshot } from './hubStore';
+import { formatSyncTime, type HubCause } from './hubStatus';
+import { readCatalogConfig } from './catalogSync';
 import { boardNeedsReconnect } from '../board/upload';
 
 export const LIFE_HUB_SECTION_ID = 'life-hub';
@@ -70,6 +71,7 @@ export function LifeHubSection({ reviewPanel }: { reviewPanel?: ReactNode }) {
       {view.kind === 'B' && (
         <div className="space-y-4">
           <StatusLine>{view.line}</StatusLine>
+          <CatalogSyncLine />
           {boardReconnect && (
             <div className="rounded-control bg-seal-soft p-4 text-[13.5px] text-ink">
               <p>보드(Life Board)에 올리려면 Life Hub에 한 번 다시 연결해 주세요. 제안과 동기화는 지금처럼 계속됩니다.</p>
@@ -109,6 +111,27 @@ export function LifeHubSection({ reviewPanel }: { reviewPanel?: ReactNode }) {
   );
 }
 
+/** 「책 목록 동기화: 켜짐 · 마지막 …」과, 카드용 책 목록이 커질 때의 안내 */
+function CatalogSyncLine() {
+  const snap = useSyncSnapshot();
+  const usage = refsUsage(browserDeps());
+  const c = snap.catalog;
+  const text = c.status === 'on'
+    ? (c.lastSuccessAt ? `켜짐 · 마지막 ${formatSyncTime(c.lastSuccessAt, Date.now())}` : '켜짐 · 아직 동기화 전')
+    : c.status === 'retry_later' ? '잠시 뒤 다시 시도' : c.statusLabel;
+  return (
+    <div className="space-y-1 text-[13px] text-ink-muted">
+      <p>책 목록 동기화: {text}</p>
+      {usage && usage.skipped > 0 && (
+        <p className="text-seal">Claude 카드용 책 목록에 다 넣지 못한 항목이 {usage.skipped}개 있어요. 그 책은 카드에서 찾지 못할 수 있어요.</p>
+      )}
+      {usage && usage.skipped === 0 && usage.ratio > REF_NOTICE_RATIO && (
+        <p>Claude 카드용 책 목록이 커지고 있어요 ({Math.round(usage.ratio * 100)}%).</p>
+      )}
+    </div>
+  );
+}
+
 function ConnectBlock({ note }: { note: ReactNode }) {
   const canConnect = canConnectHere();
   return (
@@ -140,6 +163,7 @@ function Advanced() {
   const [label, setLabel] = useState(() => controller.snapshot().deviceLabel);
   const [labelError, setLabelError] = useState('');
   const version = readConfig(browserDeps()).version;
+  const catalogVersion = readCatalogConfig(browserDeps()).version;
 
   function saveLabel() {
     const trimmed = label.trim();
@@ -157,8 +181,8 @@ function Advanced() {
       <summary className="cursor-pointer text-ink-muted">고급</summary>
       <div className="mt-3 space-y-3">
         <p className="text-[12.5px] leading-relaxed text-ink-muted">
-          독서 기록을 Life Hub를 거쳐 여러 기기에서 같게 맞춥니다. 이 기기의 IndexedDB가 원본이고, 인터넷이 없어도 평소처럼 쓸 수 있어요.
-          카탈로그 편집본은 동기화하지 않습니다. 위의 JSON 내보내기·불러오기는 그대로 비상용으로 쓸 수 있습니다.
+          독서 기록과 책 목록(Claude나 관리 화면에서 더한 책)을 Life Hub를 거쳐 여러 기기에서 같게 맞춥니다. 이 기기의 IndexedDB가 원본이고,
+          인터넷이 없어도 평소처럼 쓸 수 있어요. 카탈로그 편집본은 동기화하지 않습니다. 위의 JSON 내보내기·불러오기는 그대로 비상용으로 쓸 수 있습니다.
         </p>
         <label className="block text-[13px] text-ink-muted">
           기기 이름 (선택, 영문·숫자 40자까지)
@@ -172,7 +196,7 @@ function Advanced() {
           />
         </label>
         {labelError && <p role="alert" className="text-[13px] text-seal">{labelError}</p>}
-        {version !== null && <p className="tnum text-[13px] text-ink-muted">서버 버전 {version}</p>}
+        {version !== null && <p className="tnum text-[13px] text-ink-muted">서버 버전 {version}{catalogVersion !== null && ` · 책 목록 ${catalogVersion}`}</p>}
       </div>
     </details>
   );

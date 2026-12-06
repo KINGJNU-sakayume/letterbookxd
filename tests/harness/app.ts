@@ -66,3 +66,10 @@ export {
 } from '../../src/services/catalogSource';
 export { planAdditionsImport } from '../../src/domain/backup/backup';
 export { LetterbookDb } from '../../src/storage/db';
+export {
+  runCatalogSyncPass, readCatalogConfig, writeCatalogConfig, toCatalogDoc, CATALOG_AUTO_MAX_BYTES, CATALOG_DOC_VERSION,
+} from '../../src/lifehub/catalogSync';
+export { promoteBundledAdditions, pruneStoredAdditionTombstones, removeStaleAdditions } from '../../src/services/catalogSource';
+export { findStaleAdditionRemovals, summarizeAdditionsMerge } from '../../src/domain/sync/staleReview';
+export { onAdditionsChanged, notifyAdditionsChanged } from '../../src/domain/sync/changeSignal';
+export { buildCatalogRefs, catalogRefs, refsUsage, REF_BODY_MAX, REF_NOTICE_RATIO } from '../../src/lifehub/remote';
