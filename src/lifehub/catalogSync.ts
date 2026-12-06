@@ -13,7 +13,7 @@ import {
   applyIncomingAdditions, getAdditionsState, promoteBundledAdditions, pruneStoredAdditionTombstones,
 } from '../services/catalogSource';
 import { sameAdditions, type AdditionsState } from '../catalog/additions';
-import { isConnected, LifeHubError, mayHaveSyncScope, syncRequest, type Deps } from './remote';
+import { isConnected, LifeHubError, markBookReceiptsReady, mayHaveSyncScope, syncRequest, type Deps } from './remote';
 import {
   fetchMeta, hex, isObj, MAX_ATTEMPTS, normalizeDeviceLabel, putDoc, readConfig, STALE_AFTER_MS, Stop, stop, SYNC_APP, SYNC_MAX_BYTES,
   type LogSyncStatus, type PassResult,
@@ -120,6 +120,13 @@ export async function runCatalogSyncPass(deps: Deps, opts: { manual?: boolean } 
 
   const db = getDb();
   let dropped = 0;
+  // 이 시각 전에 적용한 책 등록은 이번 패스가 성공하면 Life Hub에 올라간 것이다 (영수증을 보내도 된다)
+  const startedAt = deps.now();
+  const done = (version: number, pushed: boolean): PassResult => {
+    writeCatalogConfig(deps, { lastSuccessAt: new Date(deps.now()).toISOString(), version, blocked: null });
+    markBookReceiptsReady(deps, startedAt);
+    return { status: 'on', detail: null, dropped, pushed };
+  };
   try {
     let forceCreate = false;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -135,7 +142,7 @@ export async function runCatalogSyncPass(deps: Deps, opts: { manual?: boolean } 
 
       const local = await getAdditionsState();
       // 서버 문서에 더할 것이 없으면 쓰지 않는다
-      if (remote && sameAdditions(local, remote.doc as AdditionsState)) return done(deps, remote.version, dropped, false);
+      if (remote && sameAdditions(local, remote.doc as AdditionsState)) return done(remote.version, false);
 
       // 보관 기간이 지난 묘비는 쓰기 직전에만 뺀다 (병합은 지금 시각에 의존하지 않는다)
       await pruneStoredAdditionTombstones(deps.now());
@@ -150,20 +157,20 @@ export async function runCatalogSyncPass(deps: Deps, opts: { manual?: boolean } 
       const outcome = await putDoc(deps, body, remote ? remote.version : null, label, '/catalog');
       if (outcome.kind === 'ok') {
         if (outcome.writtenAt) await noteServerTime(db, outcome.writtenAt, 'catalog');
-        return done(deps, outcome.version, dropped, true);
+        return done(outcome.version, true);
       }
       // 책 목록 문서를 아직 모르는 Life Hub: 확인 필요로 만들지 않고 다음에 다시 (로컬은 그대로)
       if (outcome.kind === 'not_found')
         return finish({ status: 'retry_later', detail: 'Life Hub가 아직 책 목록 동기화를 받지 않아요 (404). 이 기기의 책 목록은 그대로예요.', dropped });
       if (outcome.kind === 'stale') {
-        if (outcome.current?.sha256 === sha) return done(deps, outcome.current.version, dropped, true);
+        if (outcome.current?.sha256 === sha) return done(outcome.current.version, true);
         if (outcome.current === null) forceCreate = true;
         continue;
       }
       // 결과를 모른다: 서버 meta의 해시를 먼저 보고, 반영되지 않았다는 것을 확인한 뒤에만 다시 쓴다
       const meta = await fetchMeta(deps, '/catalog');
       if (meta === 'unknown') throw stop('retry_later', '응답을 받지 못했어요. 나중에 다시 시도해요.');
-      if (meta && meta.sha256 === sha) return done(deps, meta.version, dropped, true);
+      if (meta && meta.sha256 === sha) return done(meta.version, true);
       if (meta === null) forceCreate = true;
     }
     return finish({ status: 'retry_later', detail: '다른 기기와 동시에 바뀌어 나중에 다시 시도해요 (412)', dropped });
@@ -185,11 +192,6 @@ export async function runCatalogSyncPass(deps: Deps, opts: { manual?: boolean } 
     console.error('책 목록 동기화 실패:', error);
     return finish({ status: 'error', detail: '책 목록을 동기화하는 중 오류가 났어요. 이 기기의 책 목록은 그대로예요.', dropped });
   }
-}
-
-function done(deps: Deps, version: number, dropped: number, pushed: boolean): PassResult {
-  writeCatalogConfig(deps, { lastSuccessAt: new Date(deps.now()).toISOString(), version, blocked: null });
-  return { status: 'on', detail: null, dropped, pushed };
 }
 
 /** 검토용으로 서버 문서를 읽는다 (GET). 404면 null. 서버 시각(F)은 올리지 않는다. 실패는 LifeHubError로. */

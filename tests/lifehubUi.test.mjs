@@ -51,7 +51,7 @@ test('(1) 제안 0건이면 책장의 제안 진입점을 렌더하지 않는다
   assert.equal(render(h(ProposalStrip, { proposals: [], onReject: noop, onSaved: noop })), '');
   assert.equal(render(h(LifeHubPanel)), '');
   const two = render(h(ProposalStrip, { proposals: [proposal('k1'), proposal('k2')], onReject: noop, onSaved: noop }));
-  assert.match(two, /Claude가 제안한 기록 <span class="tnum">2<\/span>건/);
+  assert.match(two, /Claude 제안 <span class="tnum">2<\/span>건/);
   assert.match(two, />검토</);
   assert.doesNotMatch(two, /Life Hub 연결|연결 해제|자동 반영/);
 });

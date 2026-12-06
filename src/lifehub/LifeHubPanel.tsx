@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Dialog } from '../components/ui/Dialog';
 import { StarRating } from '../components/ui/StarRating';
@@ -8,8 +8,11 @@ import { useCatalogStore, type CatalogEdition, type CatalogWork } from '../store
 import { createVolumeRef } from '../domain/books/identity';
 import { findWorks, publishersOf, volumesOf } from './resolve';
 import { recordProposal } from './apply';
-import type { ReadingProposal } from './remote';
-import { markReviewed, rejectProposal, useHubStore } from './hubStore';
+import { isBookEntry, type Proposal, type ReadingProposal } from './remote';
+import { markBookRegistered, markReviewed, rejectProposal, useHubStore } from './hubStore';
+import { BookEntryDialog } from './BookEntryDialog';
+import { describeBookEntry } from './bookEntry';
+import { getAdditionWorkSources } from '../services/catalogSource';
 
 const STATE_LABEL = { reading: '읽는 중', completed: '완독' } as const;
 const volumeLabel = (e: CatalogEdition) => (e.volume_number && e.volume_number !== '1' ? ` ${e.volume_number}권` : '');
@@ -188,21 +191,33 @@ function ReviewDialog({ proposal, onClose, onSaved }: { proposal: ReadingProposa
  * 책장 위: Claude 제안이 1건 이상일 때만 한 줄 띠. 0건이면 아무것도 그리지 않는다.
  * 「검토」를 누르면 띠 아래로 제안 목록이 펼쳐지고, 목록의 「검토」가 검토 대화상자를 연다.
  */
-export function ProposalStrip({ proposals, onReject, onSaved, defaultOpen = false }: {
-  proposals: ReadingProposal[];
-  onReject: (p: ReadingProposal) => void;
+export function ProposalStrip({ proposals, onReject, onSaved, onBookSaved = onSaved, reasons = {}, registeredWorkIds, defaultOpen = false }: {
+  proposals: Proposal[];
+  onReject: (p: Proposal) => void;
   onSaved: (key: string) => void;
+  /** 책 등록을 마쳤을 때 (기본은 onSaved) */
+  onBookSaved?: (key: string) => void;
+  /** 자동 반영하지 못한 카드 승인 책 등록의 이유 */
+  reasons?: Record<string, string[]>;
+  /** Life Hub에서 등록된 책(추가분 작품) id: 그 책을 가리키는 독서 기록 제안에 「책이 등록됐어요」 */
+  registeredWorkIds?: Set<string>;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [reviewing, setReviewing] = useState<ReadingProposal | null>(null);
+  const [reviewing, setReviewing] = useState<Proposal | null>(null);
   const listId = useId();
+  const works = useCatalogStore((s) => s.works);
   if (proposals.length === 0) return null;
+  const bookRegistered = (p: ReadingProposal) => {
+    if (!registeredWorkIds?.size) return false;
+    const exact = findWorks(p, works).exact;
+    return !!exact && registeredWorkIds.has(exact.id);
+  };
 
   return (
     <section className="mb-6" aria-label="Life Hub 제안">
       <div className="flex items-center gap-3 rounded-control bg-paper-sunken px-4 py-2 text-[13.5px] text-ink-soft">
-        <span className="min-w-0 flex-1">Claude가 제안한 기록 <span className="tnum">{proposals.length}</span>건</span>
+        <span className="min-w-0 flex-1">Claude 제안 <span className="tnum">{proposals.length}</span>건</span>
         <button type="button" className="underline underline-offset-2" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
           검토
         </button>
@@ -212,8 +227,15 @@ export function ProposalStrip({ proposals, onReject, onSaved, defaultOpen = fals
           {proposals.map((p) => (
             <li key={p.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
               <span className="min-w-0 flex-1 text-[14.5px]">
-                {p.status === 'approved' && <span className="mr-2 rounded bg-paper-sunken px-1.5 py-0.5 text-[12px] text-ink-muted">Claude에서 승인함{p.needsAppReview ? ' · 확인 필요' : ''}</span>}
-                {describe(p)}
+                {p.status === 'approved' && (
+                  <span className="mr-2 rounded bg-paper-sunken px-1.5 py-0.5 text-[12px] text-ink-muted">
+                    Claude에서 승인함{p.needsAppReview || reasons[p.key]?.length ? ' · 확인 필요' : ''}
+                  </span>
+                )}
+                {isBookEntry(p) && <span className="mr-2 rounded bg-paper-sunken px-1.5 py-0.5 text-[12px] text-ink-muted">책 등록</span>}
+                {isBookEntry(p) ? describeBookEntry(p) : describe(p)}
+                {isBookEntry(p) && reasons[p.key]?.length ? <span className="block text-[13px] text-ink-muted">{reasons[p.key][0]}</span> : null}
+                {!isBookEntry(p) && bookRegistered(p) && <span className="block text-[13px] text-ink-muted">책이 등록됐어요</span>}
               </span>
               <span className="flex gap-1">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setReviewing(p)}>검토</button>
@@ -223,7 +245,16 @@ export function ProposalStrip({ proposals, onReject, onSaved, defaultOpen = fals
           ))}
         </ul>
       )}
-      {reviewing && (
+      {reviewing && isBookEntry(reviewing) && (
+        <BookEntryDialog
+          key={reviewing.key}
+          proposal={reviewing}
+          onClose={() => setReviewing(null)}
+          onReject={(p) => { setReviewing(null); onReject(p); }}
+          onSaved={(key) => { onBookSaved(key); setReviewing(null); }}
+        />
+      )}
+      {reviewing && !isBookEntry(reviewing) && (
         <ReviewDialog
           key={reviewing.key}
           proposal={reviewing}
@@ -241,5 +272,20 @@ export function ProposalStrip({ proposals, onReject, onSaved, defaultOpen = fals
 /** 책장 위 자리: 제안 스토어를 읽어 띠를 그린다 (제안 가져오기는 App 수준에서 돈다) */
 export function LifeHubPanel() {
   const proposals = useHubStore((s) => s.proposals);
-  return <ProposalStrip proposals={proposals} onReject={rejectProposal} onSaved={markReviewed} />;
+  const reasons = useHubStore((s) => s.bookReasons);
+  const works = useCatalogStore((s) => s.works);
+  const [registered, setRegistered] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    getAdditionWorkSources()
+      .then((m) => { if (live) setRegistered(new Set([...m].filter(([, src]) => src === 'life_hub').map(([id]) => id))); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [works]);
+  return (
+    <ProposalStrip
+      proposals={proposals} onReject={rejectProposal} onSaved={markReviewed}
+      onBookSaved={(key) => void markBookRegistered(key)} reasons={reasons} registeredWorkIds={registered}
+    />
+  );
 }

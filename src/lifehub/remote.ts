@@ -123,6 +123,110 @@ export function parseProposal(item: unknown): ReadingProposal | null {
   };
 }
 
+/** A `book_entry` (design/BOOK_ENTRY.md 4.1): one work Claude asked to register, with its editions. Plain text only. */
+export interface BookEntryProposal {
+  kind: 'book_entry';
+  key: string;
+  /** Life Hub's candidate id (lower-case UUID): the seed of the new rows' ids, the same on every device */
+  hubId: string;
+  createdAt: string;
+  status: 'pending' | 'approved';
+  needsAppReview: boolean;
+  work: { title: string; author: string; genre: string | null; description: string | null; publishedYear: number | null };
+  /** 1–30, no two the same (normalised publisher + volume) */
+  editions: Array<{ publisher: string; volume: string | null }>;
+  series: { title: string; description: string | null; genre: string | null; order: number | null } | null;
+  authorInfo: { name: string; birthDeath: string | null; country: string | null; bio: string | null } | null;
+  note: string | null;
+}
+
+export type Proposal = ReadingProposal | BookEntryProposal;
+export const isBookEntry = (p: Proposal): p is BookEntryProposal => (p as BookEntryProposal).kind === 'book_entry';
+
+// book_entry text (life-hub src/adapters/letterbookxd.js): one-line fields take no line breaks or control characters,
+// multi-line ones only \n, and no field may carry an address.
+const URLISH = /https?:\/\/|www\./i;
+// eslint-disable-next-line no-control-regex
+const ONE_LINE = /[\u0000-\u001f\u007f]/;
+// eslint-disable-next-line no-control-regex
+const MULTI_LINE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+const line = (v: unknown, max: number): v is string => text(v, max) && !ONE_LINE.test(v) && !URLISH.test(v);
+const lines = (v: unknown, max: number): v is string => text(v, max) && !MULTI_LINE.test(v) && !URLISH.test(v);
+const optLine = (v: unknown, max: number) => v === undefined || line(v, max);
+const optLines = (v: unknown, max: number) => v === undefined || lines(v, max);
+const normBook = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const HUB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const trimmedOrNull = (v: unknown) => (typeof v === 'string' ? v.trim() : null);
+
+function validEditions(list: unknown): list is Array<{ publisher: string; volume?: string }> {
+  if (!Array.isArray(list) || list.length < 1 || list.length > 30) return false;
+  const seen = new Set<string>();
+  const numbered = new Map<string, boolean>();
+  for (const e of list) {
+    if (!obj(e) || !only(e, ['publisher', 'volume']) || !line(e.publisher, 100) || !optLine(e.volume, 20)) return false;
+    const publisher = normBook(e.publisher);
+    if (!publisher || (e.volume !== undefined && !normBook(e.volume))) return false;
+    const key = publisher + '/' + normBook(e.volume);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const hasVolume = e.volume !== undefined;
+    if (numbered.has(publisher) && numbered.get(publisher) !== hasVolume) return false;
+    numbered.set(publisher, hasVolume);
+  }
+  return true;
+}
+
+/** Validates one `book_entry` item with the same rules as Life Hub's adapter (never trusting the Hub); null otherwise. */
+export function parseBookEntry(item: unknown): BookEntryProposal | null {
+  if (!obj(item) || typeof item.key !== 'string' || !KEY.test(item.key)) return null;
+  if (typeof item.hub_id !== 'string' || !HUB_ID.test(item.hub_id)) return null;
+  if (item.status !== undefined && item.status !== 'pending' && item.status !== 'approved') return null;
+  const c = item.final_candidate ?? item.candidate;
+  if (!obj(c)) return null;
+  if (c.schema_version !== 1 || c.candidate_type !== 'book_entry' || c.source !== 'claude' ||
+    `${c.source}:${String(c.idempotency_key)}` !== item.key || typeof c.created_at !== 'string' || Number.isNaN(Date.parse(c.created_at)) || !obj(c.payload)) return null;
+  const p = c.payload;
+  if (!only(p, ['work', 'editions', 'series', 'author_info', 'note']) || !optLines(p.note, 500)) return null;
+  const w = p.work;
+  if (!obj(w) || !only(w, ['title', 'author', 'genre', 'description', 'published_year']) || !line(w.title, 200) || !line(w.author, 100) ||
+    !optLine(w.genre, 40) || !optLines(w.description, 400) || !intIn(w.published_year, 1, 2100)) return null;
+  if (!validEditions(p.editions)) return null;
+  const s = p.series;
+  if (s !== undefined && (!obj(s) || !only(s, ['title', 'description', 'genre', 'order']) || !line(s.title, 200) ||
+    !optLines(s.description, 400) || !optLine(s.genre, 40) || !intIn(s.order, 1, 200))) return null;
+  const a = p.author_info;
+  if (a !== undefined && (!obj(a) || !only(a, ['name', 'birth_death', 'country', 'bio']) || !line(a.name, 100) ||
+    !optLine(a.birth_death, 40) || !optLine(a.country, 40) || !optLines(a.bio, 400) ||
+    normBook(a.name) !== normBook(w.author) || Object.keys(a).length < 2)) return null;
+  return {
+    kind: 'book_entry', key: item.key, hubId: item.hub_id, createdAt: c.created_at,
+    status: item.status === 'approved' ? 'approved' : 'pending', needsAppReview: item.needs_app_review === true,
+    work: {
+      title: w.title.trim(), author: w.author.trim(), genre: trimmedOrNull(w.genre), description: trimmedOrNull(w.description),
+      publishedYear: typeof w.published_year === 'number' ? w.published_year : null,
+    },
+    editions: p.editions.map((e) => ({ publisher: e.publisher.trim(), volume: trimmedOrNull(e.volume) })),
+    series: obj(s) ? {
+      title: (s.title as string).trim(), description: trimmedOrNull(s.description), genre: trimmedOrNull(s.genre),
+      order: typeof s.order === 'number' ? s.order : null,
+    } : null,
+    authorInfo: obj(a) ? {
+      name: (a.name as string).trim(), birthDeath: trimmedOrNull(a.birth_death), country: trimmedOrNull(a.country), bio: trimmedOrNull(a.bio),
+    } : null,
+    note: trimmedOrNull(p.note),
+  };
+}
+
+/** One list item, by its type; null for an unknown type or anything off-contract. */
+export function parseInboxItem(item: unknown): Proposal | null {
+  if (!obj(item)) return null;
+  const c = item.final_candidate ?? item.candidate;
+  if (!obj(c)) return null;
+  if (c.candidate_type === 'reading_record') return parseProposal(item);
+  if (c.candidate_type === 'book_entry') return parseBookEntry(item);
+  return null;
+}
+
 /* ---------- OAuth ---------- */
 
 const TOKENS_KEY = 'letterbookxd.lifehub.tokens.v1';
@@ -373,6 +477,50 @@ export function receipts(deps: Pick<Deps, 'storage'>): Array<{ key: string; logI
   return Object.entries(map).filter(([key, id]) => KEY.test(key) && typeof id === 'string' && ENTITY_ID.test(id)).map(([key, logId]) => ({ key, logId }));
 }
 
+const BOOK_RECEIPTS_KEY = 'letterbookxd.lifehub.book-receipts.v1';
+interface BookReceipt { workId: string; appliedAt: string; ready: boolean }
+function readBookReceipts(deps: Pick<Deps, 'storage'>): Record<string, BookReceipt> {
+  const map = readJson<Record<string, BookReceipt>>(deps.storage, BOOK_RECEIPTS_KEY);
+  return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+}
+/**
+ * A book entry was applied (or found already applied) as this work. The receipt waits until the catalogue additions
+ * reached Life Hub (`ready`), so a confirmed entry means other devices can get the book too (design/BOOK_ENTRY.md 4.6).
+ * `ready` at once when this device does not sync the catalogue.
+ */
+export function rememberBookReceipt(key: string, workId: string, deps: Pick<Deps, 'storage' | 'now'>, ready: boolean): void {
+  const map = readBookReceipts(deps);
+  map[key] = { workId, appliedAt: new Date(deps.now()).toISOString(), ready: ready || map[key]?.ready === true };
+  deps.storage.setItem(BOOK_RECEIPTS_KEY, JSON.stringify(map));
+}
+const receiptListeners = new Set<() => void>();
+/** Called when book-entry receipts became ready to send (the proposal sync then sends them). */
+export function onBookReceiptsReady(fn: () => void): () => void {
+  receiptListeners.add(fn);
+  return () => { receiptListeners.delete(fn); };
+}
+/** The catalogue pass that started at `since` reached Life Hub: receipts for entries applied before it may go. */
+export function markBookReceiptsReady(deps: Pick<Deps, 'storage'>, since: number): number {
+  const map = readBookReceipts(deps);
+  let n = 0;
+  for (const r of Object.values(map)) {
+    if (!r.ready && Date.parse(r.appliedAt) <= since) { r.ready = true; n++; }
+  }
+  if (n) {
+    deps.storage.setItem(BOOK_RECEIPTS_KEY, JSON.stringify(map));
+    for (const fn of receiptListeners) {
+      try { fn(); } catch { /* the receipt goes with the next proposal sync anyway */ }
+    }
+  }
+  return n;
+}
+/** Every remembered book entry (ready or not) */
+export function bookReceipts(deps: Pick<Deps, 'storage'>): Array<{ key: string; workId: string; ready: boolean }> {
+  return Object.entries(readBookReceipts(deps))
+    .filter(([key, r]) => KEY.test(key) && r && typeof r.workId === 'string' && ENTITY_ID.test(r.workId))
+    .map(([key, r]) => ({ key, workId: r.workId, ready: r.ready === true }));
+}
+
 /* ---------- Claude card approvals and the shared catalogue ---------- */
 
 const AUTO_APPLY_KEY = 'letterbookxd.lifehub.auto-apply.v1';
@@ -488,7 +636,7 @@ export async function uploadCatalogRefs(works: RefWork[], deps: Deps): Promise<b
   return a && b;
 }
 
-export interface SyncResult { proposals: ReadingProposal[]; receiptsSent: number; rejectionsSent: number; conflicts: number; waiting: number }
+export interface SyncResult { proposals: Proposal[]; receiptsSent: number; rejectionsSent: number; conflicts: number; waiting: number }
 
 /** `works`: the catalogue to share first (omit when it is not loaded yet). */
 export async function sync(deps: Deps, works?: RefWork[]): Promise<SyncResult> {
@@ -512,18 +660,25 @@ export async function sync(deps: Deps, works?: RefWork[]): Promise<SyncResult> {
     const response = await api(deps, 'POST', '/receipts', { key: r.key, entity_type: 'reading_record', entity_id: r.logId });
     if (record(r.key, response, 'confirmed')) result.receiptsSent++;
   }
+  for (const r of bookReceipts(deps)) {
+    decided.add(r.key); // applied here: never offered again, even while its receipt waits for the catalogue upload
+    if (done[r.key] || !r.ready) continue;
+    const response = await api(deps, 'POST', '/receipts', { key: r.key, entity_type: 'book_entry', entity_id: r.workId });
+    if (record(r.key, response, 'confirmed')) result.receiptsSent++;
+  }
   for (const key of readJson<string[]>(deps.storage, REJECTIONS_KEY) ?? []) {
     decided.add(key);
     if (done[key]) continue;
     if (record(key, await api(deps, 'POST', '/rejections', { key }), 'rejected')) result.rejectionsSent++;
   }
   if (works?.length) await uploadCatalogRefs(works, deps).catch(() => false);
-  const response = await api(deps, 'GET', '/candidates?status=open&limit=100');
+  // book_entry is listed only to an app that asks for it (life-hub listOnRequest)
+  const response = await api(deps, 'GET', '/candidates?status=open&limit=100&types=reading_record,book_entry');
   if (!response.ok) throw new LifeHubError('server', `Life Hub 제안을 가져오지 못했어요 (${response.status})`);
   const body = (await response.json().catch(() => null)) as { candidates?: unknown } | null;
   if (!body || !Array.isArray(body.candidates)) throw new LifeHubError('server', 'Life Hub 응답 형식이 올바르지 않아요.');
   for (const item of body.candidates) {
-    const p = parseProposal(item);
+    const p = parseInboxItem(item);
     if (p && !decided.has(p.key)) result.proposals.push(p);
   }
   result.conflicts = Object.values(done).filter((v) => v === 'conflict').length;
