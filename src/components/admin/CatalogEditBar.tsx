@@ -16,7 +16,8 @@ export function CatalogEditBar({ compact = false }: { compact?: boolean }) {
   async function handleExport() {
     try {
       await exportCatalogFile();
-      toast('catalog.json을 내려받았습니다. src/data/catalog.json에 덮어써 커밋하세요.');
+      const needed = status?.additions.biblioNeeded ?? 0;
+      toast(`catalog.json을 내려받았습니다. src/data/catalog.json에 덮어써 커밋하세요.${needed ? ` 서지 보강이 필요한 판본 ${needed}개가 함께 나갑니다.` : ''}`);
     } catch (err) {
       console.error(err);
       toast('카탈로그를 내보내지 못했습니다.', 'error');
@@ -26,7 +27,7 @@ export function CatalogEditBar({ compact = false }: { compact?: boolean }) {
   async function handleDiscard() {
     const ok = await confirm({
       title: '이 기기의 카탈로그 편집본을 버릴까요?',
-      description: '내보내지 않은 수정은 사라지고 배포된 catalog.json으로 돌아갑니다. 읽기 기록은 그대로입니다.',
+      description: '내보내지 않은 수정은 사라지고 배포된 catalog.json으로 돌아갑니다. 읽기 기록과 등록한 책(추가분)은 그대로입니다.',
       confirmLabel: '편집본 버리기',
       tone: 'danger',
     });
@@ -74,6 +75,13 @@ export function CatalogEditBar({ compact = false }: { compact?: boolean }) {
           )}
         </div>
       </div>
+      {status.additions.works + status.additions.editions > 0 && (
+        <p className="mt-2 text-[12.5px] text-ink-muted">
+          등록한 책(추가분) · 작품 {status.additions.works} · 판본 {status.additions.editions}
+          {status.additions.biblioNeeded > 0 && <span className="text-seal"> · 서지 보강 필요 {status.additions.biblioNeeded}</span>}
+          <span className="block">추가분은 편집본과 따로 저장되고, 내보내기에는 함께 들어갑니다.</span>
+        </p>
+      )}
       {status.stale && (
         <p role="alert" className="mt-2 text-[12.5px] text-seal">
           편집을 시작한 뒤 배포된 catalog.json이 바뀌었습니다. 이 편집본은 예전 카탈로그를 바탕으로 하므로, 내보내기 전에 바뀐 내용을 확인해 주세요.

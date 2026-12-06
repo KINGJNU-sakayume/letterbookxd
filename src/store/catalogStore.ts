@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { fetchCatalogRows } from '../services/db';
+import { subscribeCatalog } from '../services/catalogSource';
 import { compareKo } from '../utils/format';
 
 export interface CatalogEdition {
@@ -59,9 +60,16 @@ interface CatalogState {
   load: () => Promise<void>;
   /** 관리 화면에서 데이터를 바꾼 뒤 다시 불러온다 */
   reload: () => Promise<void>;
+  /**
+   * 조용한 갱신: 이미 불러온 상태(ready)일 때만 목록을 새로 읽어 바꾼다. status는 그대로라 화면이 깜빡이지 않는다.
+   * 카탈로그(편집본·추가분)가 바뀌면 저절로 불린다. 진행 중이면 끝난 뒤 한 번 더 읽는다.
+   */
+  refresh: () => Promise<void>;
 }
 
 let inflight: Promise<void> | null = null;
+let refreshing: Promise<void> | null = null;
+let refreshAgain = false;
 
 async function fetchCatalog() {
   const rows = await fetchCatalogRows();
@@ -127,4 +135,29 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     set({ status: 'idle' });
     return get().load();
   },
+
+  refresh: async () => {
+    if (get().status !== 'ready') return;
+    if (refreshing) {
+      refreshAgain = true;
+      return refreshing;
+    }
+    refreshing = (async () => {
+      do {
+        refreshAgain = false;
+        try {
+          const data = await fetchCatalog();
+          if (get().status === 'ready') set(data);
+        } catch (err) {
+          console.error('카탈로그를 새로 읽지 못했습니다:', err);
+        }
+      } while (refreshAgain);
+    })().finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  },
 }));
+
+// 편집본·추가분이 바뀌면(관리 화면, 다른 기기에서 온 추가분, 백업 불러오기) 화면 목록을 조용히 맞춘다
+subscribeCatalog(() => void useCatalogStore.getState().refresh());

@@ -112,6 +112,8 @@ test('IndexedDB v1 → 최신 업그레이드: 기존 기록과 편집본은 그
   assert.equal((await db.catalogOverride.get('current')).baseHash, 'h');
   await setLookupKey(KEY);
   assert.equal(await getLookupKey(), KEY);
-  assert.equal(db.verno, 3);
+  assert.equal(db.verno, 4);
+  assert.equal(await db.additions.count(), 0);
+  assert.equal(await db.additionTombstones.count(), 0);
   assert.equal(await db.tombstones.count(), 0);
 });

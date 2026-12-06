@@ -56,3 +56,13 @@ export { useCatalogStore } from '../../src/store/catalogStore';
 export { BookshelfPage } from '../../src/pages/BookshelfPage';
 export { ReadingLogPage } from '../../src/pages/ReadingLogPage';
 export { isProtectedCompletion } from '../../src/domain/logs/cascade';
+export {
+  additionKey, biblioComplete, composeCatalog, countAdditions, findDuplicateSuspects, mergeAdditions, nextBiblio, normBook,
+  pickCatalogRow, pruneAdditionTombstones, routeCatalogChange, sameAdditions, validateAdditionRow, validateAdditionTombstone,
+} from '../../src/catalog/additions';
+export {
+  applyIncomingAdditions, getAdditionsState, getAdditionWorkSources,
+  subscribeCatalog, writeAdditions,
+} from '../../src/services/catalogSource';
+export { planAdditionsImport } from '../../src/domain/backup/backup';
+export { LetterbookDb } from '../../src/storage/db';
