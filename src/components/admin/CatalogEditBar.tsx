@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { discardCatalogEdits } from '../../services/catalogSource';
 import { useCatalogStatus } from '../../hooks/useCatalogStatus';
 import { useConfirm } from '../ui/confirm';
@@ -78,7 +79,9 @@ export function CatalogEditBar({ compact = false }: { compact?: boolean }) {
       {status.additions.works + status.additions.editions > 0 && (
         <p className="mt-2 text-[12.5px] text-ink-muted">
           등록한 책(추가분) · 작품 {status.additions.works} · 판본 {status.additions.editions}
-          {status.additions.biblioNeeded > 0 && <span className="text-seal"> · 서지 보강 필요 {status.additions.biblioNeeded}</span>}
+          {status.additions.biblioNeeded > 0 && (
+            <> · <Link to="/admin?tab=biblio" className="text-seal underline underline-offset-2">서지 보강 필요 {status.additions.biblioNeeded}</Link></>
+          )}
           <span className="block">추가분은 편집본과 따로 저장되고, 내보내기에는 함께 들어갑니다.</span>
         </p>
       )}
