@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { LogRecord } from '../domain/logs/records';
 import type { CatalogOverride } from '../catalog/model';
 import type { Tombstone } from '../domain/sync/merge';
+import type { AdditionRow, AdditionTombstone } from '../catalog/additions';
 
 /** 이 기기(브라우저)에만 저장되는 데이터 */
 export interface CatalogOverrideRow extends CatalogOverride {
@@ -20,6 +21,10 @@ export class LetterbookDb extends Dexie {
   settings!: Table<SettingRow, string>;
   /** 지운 기록의 흔적 (기기 동기화용). 백업 파일에는 넣지 않는다. */
   tombstones!: Table<Tombstone, string>;
+  /** 카탈로그 추가분 (기기 간 동기화되는 행 단위 층). 백업에 들어간다. */
+  additions!: Table<AdditionRow, string>;
+  /** 지운 추가분의 흔적. 백업에는 넣지 않는다. */
+  additionTombstones!: Table<AdditionTombstone, string>;
 
   constructor(name: string) {
     super(name);
@@ -33,6 +38,11 @@ export class LetterbookDb extends Dexie {
     // v3: 묘비 테이블만 더한다. logs·settings 데이터는 건드리지 않는다.
     this.version(3).stores({
       tombstones: 'id, targetKey',
+    });
+    // v4: 카탈로그 추가분과 그 묘비만 더한다. logs·tombstones·settings·catalogOverride는 그대로.
+    this.version(4).stores({
+      additions: 'key, kind',
+      additionTombstones: 'key, kind',
     });
   }
 }

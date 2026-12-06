@@ -152,7 +152,9 @@ test('Dexie v2 → v3 업그레이드: 기존 기록·설정·편집본은 그�
   assert.equal((await db.settings.get('k')).value, 1);
   assert.equal((await db.catalogOverride.get('current')).baseHash, 'h');
   assert.equal(await db.tombstones.count(), 0);
-  assert.equal(db.verno, 3);
+  assert.equal(db.verno, 4);
+  assert.equal(await db.additions.count(), 0);
+  assert.equal(await db.additionTombstones.count(), 0);
 });
 
 test('롤백: 묘비가 남은 v3 DB에서도 기존 기능은 그대로 동작한다', async () => {

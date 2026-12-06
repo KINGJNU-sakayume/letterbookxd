@@ -40,7 +40,8 @@ Charts on the stats page are plain HTML/SVG components (`src/components/stats/`)
 - **Deployed to GitHub Pages** at the `/letterbookxd/` subpath; Vite `base` is set accordingly and routing uses `HashRouter`.
 - **No backend for app data.** This device is the owner: there is no sign-in. Reading logs are stored in the browser with IndexedDB (Dexie). The public catalogue (works, editions, series, authors, reading-order flowcharts, translation excerpts) is committed as `src/data/catalog.json` and bundled into the site.
 - **Catalogue editing** happens in `/admin` and is saved on this device as an *override* (a full edited copy in IndexedDB). "카탈로그 JSON 내보내기" downloads `catalog.json`; commit it over `src/data/catalog.json` to publish.
-- **Backups**: `/settings` exports and imports `{ app: 'letterbookxd', version: 1, exportedAt, logs, catalogOverrides? }`. An import is previewed first (new / unchanged / conflicts) and only applied after approval.
+- **Catalogue additions**: on top of the bundled file (or the override) sits a row-by-row layer, the *additions* (IndexedDB `additions`), for books registered from Life Hub and editions added to them. Screens read the effective catalogue = base + additions ([`design/BOOK_ENTRY.md`](design/BOOK_ENTRY.md)).
+- **Backups**: `/settings` exports and imports `{ app: 'letterbookxd', version: 1, exportedAt, logs, catalogOverrides?, catalogAdditions? }`. An import is previewed first (new / unchanged / conflicts) and only applied after approval.
 - **No server at all.** The admin form's auto-fill calls the National Library of Korea ISBN API (국립중앙도서관 ISBN 서지정보, `seoji`) straight from the browser; it allows CORS. The certification key is typed into `/admin` once and stored only in this browser (IndexedDB). It never goes into the repository, the build or backups. All calls go through `src/services/bookLookup.ts`.
 
 ---
@@ -69,7 +70,8 @@ letterbookxd/
     ├── types/index.ts            # Shared client + flowchart types
     ├── data/catalog.json         # The public catalogue (commit exports here)
     ├── catalog/model.ts          # Catalogue row types, normalize/serialize (stable sort by id), content hash
-    ├── storage/db.ts             # Dexie database `letterbookxd`: `logs`, `catalogOverride`, `settings` (this device only)
+    ├── catalog/additions.ts      # Additions layer (pure): row validation, row-by-row merge, compose with the base, routeCatalogChange, duplicate suspects
+    ├── storage/db.ts             # Dexie database `letterbookxd` (v4): `logs`, `tombstones`, `catalogOverride`, `settings`, `additions`, `additionTombstones`
     ├── lib/
     │   ├── hangul.ts             # 초성 search, match ranking, highlight ranges, 조사(을/를…) helper
     │   └── download.ts           # Save a string as a file
@@ -79,7 +81,7 @@ letterbookxd/
     │   ├── logStore.ts           # Reading logs (IndexedDB) + CRUD + auto-completion cascade
     │   └── toastStore.ts         # Small toast queue (`toast(message, tone)`)
     ├── services/
-    │   ├── catalogSource.ts      # Bundled catalogue + on-device override; mutateCatalog, status, discard
+    │   ├── catalogSource.ts      # Effective catalogue = (override ?? bundled) + additions; mutateCatalog (routes by id), writeAdditions, applyIncomingAdditions, status, discard
     │   ├── db.ts                 # Catalogue reads and writes
     │   ├── bookLookup.ts         # Book lookup (국립중앙도서관 seoji API) + key stored in this browser
     │   └── bookCache.ts          # `ensureWorkLoaded` — loads a work's volumes before changing state outside its page
@@ -113,7 +115,7 @@ letterbookxd/
         ├── book/                 # VolumeRow, SetReviewPanel, TranslationComparison, ReadingCard, ProgressDialog
         ├── stats/                # StatFigure, MonthlyChart (+ table view), BarList, LiteraryMap, mapScale
         ├── flowchart/            # Reading-order sidebar, modal, editor
-        └── admin/                # FormControls, CatalogEditBar (override status · export · discard), catalogFormat
+        └── admin/                # FormControls, CatalogEditBar (override and additions status · export · discard), catalogFormat
 ```
 
 ---
@@ -131,7 +133,7 @@ Every page shares the same shell: a sticky full-width header (seal logo, section
 | `/bookshelf` | `BookshelfPage` | Header figures, tabs (전체/읽는 중/완독/이어 읽을 시리즈), reading cards with a page-progress dialog (including "다 읽었어요"), series in progress with the next title, completions grouped by year or rating. |
 | `/reading-log` | `ReadingLogPage` | Diary table grouped by month (sticky month labels), filters for year/rating/kind/author/text, edit dialog (date, rating, 인생책) and delete with confirmation. Unread resets are not listed; series completions show the series. |
 | `/stats` | `StatsPage` | Year switch, six key figures, monthly completions (hover/focus tooltips + table view), rating/author/tag/publisher bars, a choropleth map with a country list, and progress on the 노벨 연구소 100선 list. |
-| `/admin` | `AdminPage` | Catalogue edit bar (override status, 카탈로그 JSON 내보내기, 편집본 버리기), section nav, a searchable works table with an edit dialog, add forms with live previews, and the flowchart editor. Deleting a work also deletes this device's logs for it. |
+| `/admin` | `AdminPage` | Catalogue edit bar (override status, 카탈로그 JSON 내보내기, 편집본 버리기), section nav, a searchable works table with an edit dialog, add forms with live previews, and the flowchart editor. Works from the additions carry a chip (「Claude에서 등록」 / 「다른 기기와 공유」) and a folded 「중복 의심」 line lists works with the same title and author or editions with the same ISBN (never merged automatically). Deleting a work also deletes its logs on every device. |
 | `/settings` | `SettingsPage` | 백업 JSON 내보내기, import (backup JSON) with a preview of new / unchanged / conflicting records, and catalogue status. |
 | `/login` | — | Redirects to `/` (old links). |
 | `*` | `NotFoundPage` | Unknown routes. |
@@ -161,7 +163,7 @@ There is no sign-in: personal pages (`/bookshelf`, `/reading-log`, `/stats`) sho
 
 | Store | Controls | Consumed by |
 |-------|----------|-------------|
-| `useCatalogStore` | cached works/series/authors | browse, search, shelf, log, stats, related works; `reload()` after admin edits |
+| `useCatalogStore` | cached works/series/authors | browse, search, shelf, log, stats, related works; `reload()` after admin edits, quiet `refresh()` whenever the effective catalogue changes (`subscribeCatalog`) |
 | `useBookStore` | works/editionSets/volumes of opened works | completion cascade in `logStore` |
 | `useLogStore` | volume/set/series logs (IndexedDB) + CRUD, `hasLoaded`, backup import/export helpers | all personal views, Life Hub approval |
 | `useToastStore` | toast queue | `Toaster` |
@@ -173,6 +175,8 @@ There is no sign-in: personal pages (`/bookshelf`, `/reading-log`, `/stats`) sho
 ### Catalogue (`src/services/db.ts` over `catalogSource.ts`)
 
 The catalogue is `src/data/catalog.json` (`{ version: 1, works, editions, series, authors, flowcharts }`, rows use snake_case column names). If this device has an override in IndexedDB, it is used instead. Every admin write goes through `mutateCatalog()`, which edits a copy and saves it as the override. If the result equals the bundled file, the override is removed. The override remembers the hash of the bundled catalogue it started from. When a newer `catalog.json` is deployed, `/admin` warns that the override is stale.
+
+On top of that base sits the **additions** layer (`src/catalog/additions.ts`, pure; tables `additions` and `additionTombstones`): catalogue rows (same snake_case shape) keyed `kind:id` with `updatedAt` and `meta` (source: Life Hub proposal or admin; editions also `biblio: needed | done | skipped`). `getCatalog()` returns `composeCatalog(base, additions)`: base rows win over an addition with the same id (a promoted row), authors are de-duplicated by name, and editions without a work are kept. `mutateCatalog()` edits a copy of that effective catalogue and `routeCatalogChange()` splits the result by id: rows of visible additions are written back to the additions (a deleted one leaves a tombstone), everything else goes to the override as before, and a new edition of an addition work becomes an addition too. The override never receives addition rows, so additions never make it stale. Additions merge row by row (last writer wins per key, a row beats a tombstone at the same time), the same rules the planned device sync uses; a backup import goes through the same merge (`applyIncomingAdditions`). Every change notifies `subscribeCatalog`, and `catalogStore.refresh()` updates the lists without a loading state.
 
 | Function | Purpose |
 |----------|---------|
@@ -233,7 +237,7 @@ Claude can propose reading records through [Life Hub](https://github.com/KINGJNU
 
 ### Device sync (optional, P6)
 
-With Life Hub connected (scope `letterbookxd:sync`, granted together with the inbox scope), the reading logs sync between devices through the document `letterbookxd/v1/sync` ([life-hub `docs/P6_SYNC.md`](https://github.com/KINGJNU-sakayume/life-hub/blob/main/docs/P6_SYNC.md)). One pass (`src/lifehub/logSync.ts`) reads the server document, merges it with the local logs (`src/domain/sync/merge.ts`: last writer wins per target, deletions kept as tombstones so a merge never brings a deleted log back), re-checks the completion cascade and writes back only when the result differs. It runs on app start and when the tab becomes visible again, and pushes 5 seconds after a change and when the tab is hidden (`logSyncController.ts`); there is no polling. A device that was away for more than 180 days asks for a review before its old entries are applied (`src/domain/sync/staleReview.ts`). A failed pass never touches the local logs. The catalogue override is not synced. Settings → Life Hub has *지금 동기화* and the status line.
+With Life Hub connected (scope `letterbookxd:sync`, granted together with the inbox scope), the reading logs sync between devices through the document `letterbookxd/v1/sync` ([life-hub `docs/P6_SYNC.md`](https://github.com/KINGJNU-sakayume/life-hub/blob/main/docs/P6_SYNC.md)). One pass (`src/lifehub/logSync.ts`) reads the server document, merges it with the local logs (`src/domain/sync/merge.ts`: last writer wins per target, deletions kept as tombstones so a merge never brings a deleted log back), re-checks the completion cascade and writes back only when the result differs. It runs on app start and when the tab becomes visible again, and pushes 5 seconds after a change and when the tab is hidden (`logSyncController.ts`); there is no polling. A device that was away for more than 180 days asks for a review before its old entries are applied (`src/domain/sync/staleReview.ts`). A failed pass never touches the local logs. The catalogue override is not synced; the catalogue additions are stored and merged row by row but are not synced yet (planned: a second document, see [`design/BOOK_ENTRY.md`](design/BOOK_ENTRY.md)). Settings → Life Hub has *지금 동기화* and the status line.
 
 ### 보드 타일 (Life Board)
 
@@ -276,7 +280,7 @@ There are no environment variables and no secrets in the repository or the build
 
 ### Backups
 
-`/settings` → **백업 JSON 내보내기** downloads `letterbookxd-backup-YYYY-MM-DD.json` with every log (and the catalogue override, if any). **파일 고르기** accepts a backup JSON and shows new / unchanged / conflicting records. A conflict is either the same id with different content, or a different id pointing at the same volume, edition or series. You choose to skip or overwrite conflicts before anything is written.
+`/settings` → **백업 JSON 내보내기** downloads `letterbookxd-backup-YYYY-MM-DD.json` with every log (and the catalogue override and the live addition rows, if any; addition tombstones are not included, and `version` stays 1 so older apps still read the file). **파일 고르기** accepts a backup JSON and shows new / unchanged / conflicting records. A conflict is either the same id with different content, or a different id pointing at the same volume, edition or series. You choose to skip or overwrite conflicts before anything is written. Addition rows in the file are shown as new / same / newer in the file / newer here and are merged (last writer wins), so they never overwrite a newer row or a deletion on this device.
 
 ---
 
@@ -418,6 +422,6 @@ The app is deployed at `/letterbookxd/` (Vite `base`). Routing uses `HashRouter`
 
 ### Known Limitations
 
-- **Logs are local first.** Reading logs live in this browser's IndexedDB. Once Life Hub is connected they sync between devices (see *Device sync* above); without a connection they stay in one browser, and the catalogue override is never synced. Clearing site data deletes the local copy, so back up regularly (a backup JSON also moves logs by hand).
+- **Logs are local first.** Reading logs live in this browser's IndexedDB. Once Life Hub is connected they sync between devices (see *Device sync* above); without a connection they stay in one browser, and the catalogue override is never synced (catalogue additions move with a backup file for now). Clearing site data deletes the local copy, so back up regularly (a backup JSON also moves logs by hand).
 - **Public catalogue only.** Anything in `src/data/catalog.json` is public, so keep personal notes out of catalogue fields.
 - **`docs/` is committed:** The build output lives in `/docs` and is version-controlled for GitHub Pages. Run `npm run build` before committing if deploying manually.

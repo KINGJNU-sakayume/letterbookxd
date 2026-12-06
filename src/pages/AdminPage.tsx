@@ -9,6 +9,8 @@ import {
   getLookupKey, LookupKeyMissingError, NLK_KEY_GUIDE_URL, searchBooks, setLookupKey, type BookCandidate,
 } from '../services/bookLookup';
 import { CatalogEditBar } from '../components/admin/CatalogEditBar';
+import { getAdditionWorkSources, getCatalog } from '../services/catalogSource';
+import { findDuplicateSuspects, type DuplicateSuspects } from '../catalog/additions';
 import { KakaoCoverPanel, KakaoKeyBox } from '../components/admin/KakaoCoverPanel';
 import { bestKakaoCover, lookupKakaoCover } from '../services/kakaoCover';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -154,6 +156,39 @@ interface ManageWork {
   genre: string | null;
   description: string | null;
   editions: { id: string }[];
+  /** 추가분 작품이면 출처 (기반 작품은 없음) */
+  source?: 'life_hub' | 'admin';
+}
+
+const SOURCE_CHIP: Record<'life_hub' | 'admin', { label: string; title: string }> = {
+  life_hub: { label: 'Claude에서 등록', title: 'Life Hub로 등록한 책(추가분). 다른 기기와 공유됩니다.' },
+  admin: { label: '다른 기기와 공유', title: '추가분에 있는 책. 다른 기기와 공유됩니다.' },
+};
+
+/** 같은 책일지 모르는 작품·판본 묶음. 접힌 줄로 보이고, 고치는 것은 소유자 (자동으로 합치지 않는다) */
+function DuplicateLine({ duplicates, works }: { duplicates: DuplicateSuspects; works: ManageWork[] }) {
+  const total = duplicates.works.length + duplicates.editions.length;
+  if (total === 0) return null;
+  // 판본 id → 그 판본이 붙은 작품 제목
+  const workOfEdition = new Map(works.flatMap((w) => w.editions.map((e) => [e.id, w.title] as const)));
+  return (
+    <details className="rounded-control border border-line bg-paper-sunken px-4 py-3 text-[13.5px] text-ink-soft">
+      <summary className="cursor-pointer font-semibold text-ink">중복 의심 {total}</summary>
+      <p className="mt-2 text-[12.5px] text-ink-muted">
+        제목·작가가 같은 작품이나 ISBN이 같은 판본입니다. 같은 책이면 하나를 지우거나 그대로 두세요. 자동으로 합치지 않습니다.
+      </p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {duplicates.works.map((g) => (
+          <li key={g.ids.join()}>작품 “{g.title}” · {g.author} — {g.ids.length}개</li>
+        ))}
+        {duplicates.editions.map((g) => (
+          <li key={g.isbn}>
+            ISBN {g.isbn} — {[...new Set(g.ids.map((id) => workOfEdition.get(id) ?? '작품 없음'))].map((t) => `“${t}”`).join(', ')}의 판본 {g.ids.length}개
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 function ManageLibraryPanel() {
@@ -164,12 +199,14 @@ function ManageLibraryPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<StatusMsg | null>(null);
+  const [duplicates, setDuplicates] = useState<DuplicateSuspects | null>(null);
   const confirm = useConfirm();
 
   async function reload() {
     setLoading(true);
     try {
-      const all = await fetchAllWorks();
+      const [all, sources, catalog] = await Promise.all([fetchAllWorks(), getAdditionWorkSources(), getCatalog()]);
+      setDuplicates(findDuplicateSuspects(catalog));
       const rows = await Promise.all(all.map(async (w) => ({
         id: w.id,
         title: w.title,
@@ -177,6 +214,7 @@ function ManageLibraryPanel() {
         genre: w.genre ?? null,
         description: w.description ?? null,
         editions: (await fetchEditionsByWorkId(w.id)).map((e) => ({ id: e.id })),
+        source: sources.get(w.id),
       })));
       setWorks(rows.sort((a, b) => a.title.localeCompare(b.title, 'ko')));
     } catch (err) {
@@ -269,6 +307,7 @@ function ManageLibraryPanel() {
         <Link to="?tab=work" replace className="btn btn-primary btn-sm ml-auto">작품 추가</Link>
       </div>
       <StatusDisplay status={status} />
+      {!loading && duplicates && <DuplicateLine duplicates={duplicates} works={works} />}
       {loading ? (
         <PageLoader />
       ) : (
@@ -287,7 +326,14 @@ function ManageLibraryPanel() {
               {filtered.map(work => (
                 <tr key={work.id} className="transition-colors hover:bg-paper">
                   <td className="max-w-0 px-4 py-2.5">
-                    <Link to={`/book/${work.id}`} className="block truncate text-[14.5px] font-semibold text-ink decoration-line-strong underline-offset-4 hover:underline">{work.title}</Link>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Link to={`/book/${work.id}`} className="block truncate text-[14.5px] font-semibold text-ink decoration-line-strong underline-offset-4 hover:underline">{work.title}</Link>
+                      {work.source && (
+                        <span title={SOURCE_CHIP[work.source].title} className="shrink-0 rounded-full bg-paper-sunken px-2 py-0.5 text-[11.5px] text-ink-muted">
+                          {SOURCE_CHIP[work.source].label}
+                        </span>
+                      )}
+                    </span>
                   </td>
                   <td className="px-4 py-2.5 text-[14px] text-ink-soft">{work.author}</td>
                   <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-[13px] text-ink-muted xl:table-cell">{work.genre || '없음'}</td>
@@ -600,7 +646,7 @@ function EditionForm() {
     try {
       const submissionData = { ...form, page_count: form.page_count ? parseInt(form.page_count, 10) : 0 };
       await insertEdition(submissionData);
-      setStatus({ type: 'success', text: `판본을 붙였습니다. (${submissionData.page_count}쪽)` });
+      setStatus({ type: 'success', text: `판본을 붙였습니다. (${submissionData.page_count ? `${submissionData.page_count}쪽` : '쪽수 없음'})` });
       setForm({ work_id: form.work_id, publisher: '', isbn: '', cover_url: '', excerpt: '', volume_number: '', page_count: '' });
       setIsbnQuery('');
       refreshCatalog();

@@ -10,10 +10,10 @@ import { downloadText } from '../lib/download';
 import { useLogStore } from '../store/logStore';
 import { useCatalogStore } from '../store/catalogStore';
 import { toast } from '../store/toastStore';
-import { getCatalogOverride, replaceCatalogOverride } from '../services/catalogSource';
+import { applyIncomingAdditions, getAdditionsState, getCatalogOverride, replaceCatalogOverride } from '../services/catalogSource';
 import {
-  backupFileName, buildBackup, parseImportFile, planImport, resolvePlan,
-  type ImportPlan, type ImportSource,
+  backupFileName, buildBackup, parseImportFile, planAdditionsImport, planImport, resolvePlan,
+  type AdditionsImportPlan, type ImportPlan, type ImportSource,
 } from '../domain/backup/backup';
 import type { LogRecord } from '../domain/logs/records';
 import { getLogSyncController } from '../lifehub/logSyncController';
@@ -26,10 +26,10 @@ import { parseEditionSetId } from '../utils/editionUtils';
 const STATE_LABEL: Record<string, string> = { unread: '안 읽음', reading: '읽는 중', completed: '완독' };
 const TYPE_LABEL: Record<LogRecord['logType'], string> = { volume: '권', set_completion: '판본 완독', series_completion: '시리즈 완독' };
 
-/** 지금의 기록(과 카탈로그 편집본)을 수동 JSON 백업으로 내려받는다. 내려받은 기록 수를 돌려준다. */
+/** 지금의 기록(과 카탈로그 편집본·추가분)을 수동 JSON 백업으로 내려받는다. 내려받은 기록 수를 돌려준다. */
 async function exportBackupNow(): Promise<number> {
-  const [records, override] = await Promise.all([useLogStore.getState().exportRecords(), getCatalogOverride()]);
-  downloadText(backupFileName(), JSON.stringify(buildBackup(records, override), null, 2) + '\n');
+  const [records, override, additions] = await Promise.all([useLogStore.getState().exportRecords(), getCatalogOverride(), getAdditionsState()]);
+  downloadText(backupFileName(), JSON.stringify(buildBackup(records, override, new Date(), additions.rows), null, 2) + '\n');
   return records.length;
 }
 
@@ -62,7 +62,7 @@ export function SettingsPage() {
         <section aria-labelledby="backup-export">
           <SectionHeading id="backup-export" title="백업 내보내기" count={`기록 ${total}건`} />
           <p className="text-[14px] leading-relaxed text-ink-soft">
-            모든 독서 기록과, 있다면 이 기기의 카탈로그 편집본을 JSON 파일 하나로 내려받습니다.
+            모든 독서 기록과, 있다면 이 기기의 카탈로그 편집본과 추가분(등록한 책)을 JSON 파일 하나로 내려받습니다.
             개인 기록이므로 공개 저장소에 커밋하지 마세요.
           </p>
           <button type="button" disabled={exporting} onClick={() => void handleExport()} className="btn btn-primary mt-5">
@@ -93,6 +93,8 @@ function ImportSection() {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [mode, setMode] = useState<'skip' | 'overwrite'>('skip');
   const [withCatalog, setWithCatalog] = useState(false);
+  const [additionsPlan, setAdditionsPlan] = useState<AdditionsImportPlan | null>(null);
+  const [withAdditions, setWithAdditions] = useState(true);
   const [busy, setBusy] = useState(false);
 
   function reset() {
@@ -102,6 +104,8 @@ function ImportSection() {
     setError('');
     setMode('skip');
     setWithCatalog(false);
+    setAdditionsPlan(null);
+    setWithAdditions(true);
     if (inputRef.current) inputRef.current.value = '';
   }
 
@@ -123,6 +127,8 @@ function ImportSection() {
     setSource(result.source);
     setPlan(planImport(existing, result.source.logs));
     setWithCatalog(false);
+    setAdditionsPlan(result.source.additionRows.length ? planAdditionsImport(await getAdditionsState(), result.source.additionRows) : null);
+    setWithAdditions(true);
   }
 
   async function handleApply() {
@@ -144,7 +150,16 @@ function ImportSection() {
       await replaceCatalogOverride(source.catalogOverride);
       void useCatalogStore.getState().reload();
     }
+    // 추가분은 병합(열쇠별 마지막 쓰기 우선)으로만 들어온다: 이 기기의 더 새 행이나 지운 행을 이기지 못한다
+    let additionsOk = true;
+    if (ok && withAdditions && source.additionRows.length) {
+      additionsOk = await applyIncomingAdditions({ rows: source.additionRows }).then(() => true, (err) => {
+        console.error('추가분 불러오기 실패:', err);
+        return false;
+      });
+    }
     setBusy(false);
+    if (ok && !additionsOk) toast('기록은 불러왔지만 등록한 책 목록(추가분)은 불러오지 못했습니다.', 'error');
     if (ok) {
       toast(`기록 ${put.length}건을 불러왔습니다.`);
       reset();
@@ -176,6 +191,9 @@ function ImportSection() {
           onMode={setMode}
           withCatalog={withCatalog}
           onWithCatalog={setWithCatalog}
+          additionsPlan={additionsPlan}
+          withAdditions={withAdditions}
+          onWithAdditions={setWithAdditions}
           busy={busy}
           onApply={() => void handleApply()}
           onCancel={reset}
@@ -216,20 +234,26 @@ function summary(r: LogRecord): string {
   ].filter(Boolean).join(' · ');
 }
 
-function ImportPreview({ source, plan, mode, onMode, withCatalog, onWithCatalog, busy, onApply, onCancel }: {
+function ImportPreview({
+  source, plan, mode, onMode, withCatalog, onWithCatalog, additionsPlan, withAdditions, onWithAdditions, busy, onApply, onCancel,
+}: {
   source: ImportSource;
   plan: ImportPlan;
   mode: 'skip' | 'overwrite';
   onMode: (m: 'skip' | 'overwrite') => void;
   withCatalog: boolean;
   onWithCatalog: (v: boolean) => void;
+  additionsPlan: AdditionsImportPlan | null;
+  withAdditions: boolean;
+  onWithAdditions: (v: boolean) => void;
   busy: boolean;
   onApply: () => void;
   onCancel: () => void;
 }) {
   const label = useRecordLabel();
   const willWrite = plan.added.length + (mode === 'overwrite' ? plan.conflicts.length : 0);
-  const canApply = willWrite > 0 || (withCatalog && !!source.catalogOverride);
+  const additionsWrite = additionsPlan && withAdditions ? additionsPlan.added + additionsPlan.updated : 0;
+  const canApply = willWrite > 0 || (withCatalog && !!source.catalogOverride) || additionsWrite > 0;
 
   return (
     <div className="panel mt-6 p-5">
@@ -299,6 +323,18 @@ function ImportPreview({ source, plan, mode, onMode, withCatalog, onWithCatalog,
             백업에 든 카탈로그 편집본도 불러오기
             <span className="block text-[12.5px] text-ink-muted">
               작품 {source.catalogOverride.catalog.works.length} · 판본 {source.catalogOverride.catalog.editions.length} · {formatDateTime(source.catalogOverride.updatedAt)} 수정
+            </span>
+          </span>
+        </label>
+      )}
+
+      {additionsPlan && (
+        <label className="mt-5 flex items-start gap-2 text-[13.5px] text-ink-soft">
+          <input type="checkbox" className="mt-1" checked={withAdditions} onChange={(e) => onWithAdditions(e.target.checked)} />
+          <span>
+            등록한 책 목록(추가분)도 불러오기
+            <span className="block text-[12.5px] text-ink-muted">
+              새 {additionsPlan.added} · 같음 {additionsPlan.unchanged} · 파일 쪽이 더 새로움 {additionsPlan.updated} · 이 기기 쪽이 더 새로움 {additionsPlan.localNewer}
             </span>
           </span>
         </label>
