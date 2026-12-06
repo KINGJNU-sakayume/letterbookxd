@@ -41,7 +41,7 @@ export function StatsPage() {
         rating: l.rating, liked: l.liked, created_at: l.createdAt,
       })),
       ...seriesCompletionLogs.map((l) => ({
-        id: l.id, log_type: 'series_completion', work_id: null, rating: l.rating, liked: l.liked, created_at: l.createdAt,
+        id: l.id, log_type: 'series_completion', work_id: null, series_id: l.seriesId, rating: l.rating, liked: l.liked, created_at: l.createdAt,
       })),
     ],
     works: works.map((w) => ({
@@ -52,6 +52,7 @@ export function StatsPage() {
       id: e.id, work_id: w.id, publisher: e.publisher, cover_url: e.cover_url, page_count: e.page_count,
     }))),
     seriesTotal: series.length,
+    seriesIds: series.map((s) => s.id),
   }), [volumeLogs, setCompletionLogs, seriesCompletionLogs, works, series]);
 
   const allTime = useMemo(() => computeStats(raw, 'all'), [raw]);
@@ -137,7 +138,12 @@ export function StatsPage() {
           unit="권"
           sub={year === 'all' ? `한 해 평균 ${stats.annualAvg.toFixed(1)}권` : `${year}년 한 해`}
         />
-        <StatFigure label="읽은 쪽수" value={stats.totalPages.toLocaleString()} unit="쪽" sub={`한 권에 평균 ${stats.avgPagesPerBook.toLocaleString()}쪽`} />
+        <StatFigure label="읽은 쪽수" value={stats.totalPages.toLocaleString()} unit="쪽" sub={
+            stats.pagesKnownWorkCount < stats.totalWorks
+              ? `쪽수를 아는 ${stats.pagesKnownWorkCount}권 기준, 평균 ${stats.avgPagesPerBook.toLocaleString()}쪽`
+              : `한 권에 평균 ${stats.avgPagesPerBook.toLocaleString()}쪽`
+          }
+        />
         <StatFigure label="평균 별점" value={ratedCount ? stats.avgRating : '없음'} unit={ratedCount ? '점' : undefined} sub={`별점을 남긴 책 ${ratedCount}권`} />
         <StatFigure label="인생책" value={stats.lifeBookCount} unit="권" sub="하트를 누른 책" />
         <StatFigure
@@ -148,6 +154,11 @@ export function StatsPage() {
         />
         <StatFigure label="노벨 연구소 100선" value={stats.challenge.read} unit={`/ ${stats.challenge.total}`} sub={`${stats.challenge.percent}% 읽음`} />
       </dl>
+      {stats.missingWorkCount > 0 && (
+        <p className="-mt-9 mb-12 text-[12.5px] text-ink-muted">
+          카탈로그에 아직 없는 책 {stats.missingWorkCount}권은 완독 수에는 들어가고, 작가·장르·나라 통계에서는 빠집니다.
+        </p>
+      )}
 
       <div className="grid gap-x-10 gap-y-14 xl:grid-cols-12 2xl:gap-x-14">
         <Card

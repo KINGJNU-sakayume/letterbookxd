@@ -19,7 +19,7 @@ export function ProgressDialog({ item, onClose }: ProgressDialogProps) {
     <Dialog
       open={item !== null}
       onClose={onClose}
-      title={item ? `${item.work.title}${item.volume ? ` ${item.volume}` : ''}` : ''}
+      title={item ? `${item.title}${item.volume ? ` ${item.volume}` : ''}` : ''}
       description={item ? `${item.publisher} 판. 지금 읽고 있는 쪽을 적어 두세요.` : undefined}
     >
       {item && <ProgressForm key={item.log.id} item={item} onClose={onClose} />}
@@ -58,7 +58,7 @@ function ProgressForm({ item, onClose }: { item: ReadingItem; onClose: () => voi
   async function markComplete() {
     setBusy('complete');
     try {
-      await ensureWorkLoaded(item.work.id);
+      await ensureWorkLoaded(item.log.workId);
       await upsertVolumeLog({
         volumeId: item.log.volumeId,
         editionSetId: item.log.editionSetId,
@@ -70,7 +70,7 @@ function ProgressForm({ item, onClose }: { item: ReadingItem; onClose: () => voi
         rating: item.log.rating,
       });
       if (useLogStore.getState().getVolumeLog(item.log.volumeId)?.readingState === 'completed') {
-        toast(`${josa(`${item.work.title}${item.volume ? ` ${item.volume}` : ''}`, '을', '를')} 완독으로 옮겼습니다.`);
+        toast(`${josa(`${item.title}${item.volume ? ` ${item.volume}` : ''}`, '을', '를')} 완독으로 옮겼습니다.`);
         onClose();
       }
     } catch (err) {

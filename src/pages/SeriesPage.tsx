@@ -93,11 +93,9 @@ export function SeriesPage() {
     );
   }
 
-  const isSeriesComplete = works.length > 0 && works.every(work => {
-    const groups = groupEditionsByPublisher(work.editions);
-    return groups.some(g => !!getSetCompletionLog(groupKey(work.id, g.publisher)));
-  });
+  // 완독 수와 완주 표시는 같은 규칙(작품 id 기준 세트 완독)으로 센다. 이 기기 카탈로그에 없는 출판사 판본의 완독도 그 작품의 완독이다.
   const completedCount = works.filter(w => workReadingState(w.id, volumeLogs, setCompletionLogs) === 'completed').length;
+  const isSeriesComplete = works.length > 0 && completedCount === works.length;
 
   const seriesLog = getSeriesCompletionLog(series.id);
 

@@ -15,7 +15,12 @@ export interface StatsData {
   totalWorks: number;
   annualAvg: number;
   totalPages: number;
+  /** 쪽수를 아는 완독 작품만으로 낸 평균 */
   avgPagesPerBook: number;
+  /** 평균 쪽수의 바탕이 된 작품 수 */
+  pagesKnownWorkCount: number;
+  /** 완독 수(totalWorks)에 들어 있지만 이 기기 카탈로그에 없는 작품 수. 작가·장르·나라 분포에서는 빠진다. */
+  missingWorkCount: number;
   avgRating: string;
   lifeBookCount: number;
   seriesCompletionRate: number;
@@ -38,6 +43,7 @@ interface StatsLog {
   id?: string;
   log_type: string;
   work_id?: string | null;
+  series_id?: string | null;
   volume_id?: string | null;
   edition_set_id?: string | null;
   reading_state?: 'unread' | 'reading' | 'completed' | null;
@@ -69,6 +75,8 @@ export interface RawStatsData {
   works: StatsWork[];
   editions: StatsEdition[];
   seriesTotal: number;
+  /** 카탈로그의 시리즈 id. 주면 시리즈 완주 수를 이 시리즈들로 한정한다(분자·분모를 같은 범위로). */
+  seriesIds?: string[];
 }
 
 export const COUNTRY_MAPPING: Record<string, string> = {
@@ -94,7 +102,7 @@ export function findCountry(tags: string[]): string | undefined {
 const KOR_MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
 
 export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): StatsData {
-  const { logs, works, editions, seriesTotal } = rawData;
+  const { logs, works, editions, seriesTotal, seriesIds } = rawData;
   const editionMap = new Map(editions.map(e => [e.id, e]));
 
   const workWithCoverLookup = works.reduce<Record<string, WorkWithCover>>((acc, w) => {
@@ -111,8 +119,9 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
   const completionLogsForPeriod = completionLogs.filter(filterByYear);
 
   const editionSetTotalCounts: Record<string, number> = {};
+  // 열쇠는 기록의 edition_set_id와 같은 모양(`<작품 id>::<출판사>`, 출판사가 비면 빈 문자열)
   editions.forEach(e => {
-    const setKey = `${e.work_id}::${e.publisher || 'unknown'}`;
+    const setKey = `${e.work_id}::${e.publisher ?? ''}`;
     editionSetTotalCounts[setKey] = (editionSetTotalCounts[setKey] || 0) + 1;
   });
 
@@ -125,7 +134,7 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
     const edition = editionMap.get(editionId);
     if (!edition) return;
     completedEditionIds.add(editionId);
-    const setKey = `${edition.work_id}::${edition.publisher || 'unknown'}`;
+    const setKey = `${edition.work_id}::${edition.publisher ?? ''}`;
     if (!completedVolumesPerSet[setKey]) completedVolumesPerSet[setKey] = new Set();
     completedVolumesPerSet[setKey].add(editionId);
   });
@@ -158,17 +167,36 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
   );
   const yearsWithData = completionYears.length || 1;
   const annualAvg = yearFilter === 'all' ? Number((totalWorks / yearsWithData).toFixed(1)) : totalWorks;
-  const avgPagesPerBook = totalWorks > 0 ? Math.round(totalPages / totalWorks) : 0;
+
+  // 평균 쪽수: 쪽수를 아는 완독 작품만으로 낸다. 카탈로그에 없는 책·쪽수 0인 판본이 분모에만 들어가 평균이 낮아지지 않게.
+  const pagesByWork = new Map<string, number>();
+  periodCompletedEditionIds.forEach(id => {
+    const e = editionMap.get(id);
+    if (e && (e.page_count ?? 0) > 0) pagesByWork.set(e.work_id, (pagesByWork.get(e.work_id) ?? 0) + (e.page_count ?? 0));
+  });
+  let knownPages = 0;
+  let pagesKnownWorkCount = 0;
+  periodReadWorkIds.forEach(id => {
+    const pages = pagesByWork.get(id);
+    if (pages) { knownPages += pages; pagesKnownWorkCount += 1; }
+  });
+  const avgPagesPerBook = pagesKnownWorkCount > 0 ? Math.round(knownPages / pagesKnownWorkCount) : 0;
+  const missingWorkCount = Array.from(periodReadWorkIds).filter(id => !workWithCoverLookup[id]).length;
 
   // 한 권짜리 판본은 별점·인생책을 권 기록에 남긴다(자동 생성된 세트 기록은 비어 있음)
   const volumeReviewBySet = new Map<string, { rating: number | null; liked: boolean }>();
+  const completedVolumeCountBySet = new Map<string, number>();
   logs.forEach(log => {
     if (log.log_type !== 'volume' || log.reading_state !== 'completed' || !log.edition_set_id) return;
     volumeReviewBySet.set(log.edition_set_id, { rating: log.rating ?? null, liked: !!log.liked });
+    completedVolumeCountBySet.set(log.edition_set_id, (completedVolumeCountBySet.get(log.edition_set_id) ?? 0) + 1);
   });
   const reviewOf = (log: StatsLog) => {
     const own = { rating: log.rating ?? null, liked: !!log.liked };
-    if (!log.edition_set_id || editionSetTotalCounts[log.edition_set_id] !== 1) return own;
+    if (!log.edition_set_id) return own;
+    // 권 수를 모르는 판본(카탈로그에 없는 책)은 완독한 권 기록이 하나뿐일 때 한 권짜리로 보고 그 별점을 이어 받는다
+    const count = editionSetTotalCounts[log.edition_set_id] ?? completedVolumeCountBySet.get(log.edition_set_id);
+    if (count !== 1) return own;
     const vol = volumeReviewBySet.get(log.edition_set_id);
     return vol ? { rating: own.rating ?? vol.rating, liked: own.liked || vol.liked } : own;
   };
@@ -180,7 +208,11 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
     : '0.0';
   const lifeBookCount = periodReviews.filter(r => r.liked).length;
 
-  const seriesCompletedCount = logs.filter(l => l.log_type === 'series_completion' && filterByYear(l)).length;
+  // 시리즈 완주: 카탈로그 시리즈 id를 받으면 그 시리즈만, 같은 시리즈는 한 번 (분모와 같은 범위라 100%를 넘지 않는다)
+  const seriesLogsForPeriod = logs.filter(l => l.log_type === 'series_completion' && filterByYear(l));
+  const seriesCompletedCount = seriesIds
+    ? new Set(seriesLogsForPeriod.map(l => l.series_id).filter((id): id is string => !!id && seriesIds.includes(id))).size
+    : seriesLogsForPeriod.length;
   const seriesCompletionRate = seriesTotal > 0 ? Math.round((seriesCompletedCount / seriesTotal) * 100) : 0;
 
   const ratingDist = [1,2,3,4,5].map(r => ({
@@ -239,7 +271,7 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
   const challengeTotal = nobelBestBooks.length || 100;
 
   return {
-    totalWorks, annualAvg, totalPages, avgPagesPerBook, avgRating, lifeBookCount,
+    totalWorks, annualAvg, totalPages, avgPagesPerBook, pagesKnownWorkCount, missingWorkCount, avgRating, lifeBookCount,
     seriesCompletionRate, seriesCompletedCount, seriesTotalCount: seriesTotal,
     ratingDist, monthlyDist, authorDist, genreDist, publisherDist, countryDataMap,
     nobelBestBooks, readWorkIds: allReadWorkIds,

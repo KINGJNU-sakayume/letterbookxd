@@ -5,7 +5,8 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { progressPercent } from '../../utils/format';
 
 interface ReadingCardProps {
-  workId: string;
+  /** 카탈로그에 없는 책이면 null: 링크 없이 보인다 */
+  workId: string | null;
   title: string;
   author: string;
   cover: string | null;
@@ -22,16 +23,24 @@ export function ReadingCard({ workId, title, author, cover, publisher, volume, c
   const edition = [publisher, volume].filter(Boolean).join(' ');
   return (
     <article className="grid h-full grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-4">
-      <Link to={`/book/${workId}`} tabIndex={-1} aria-hidden>
-        <BookCover src={cover} alt="" title={title} author={author} className="w-[44px]" />
-      </Link>
-      <div className="min-w-0">
-        <Link
-          to={`/book/${workId}`}
-          className="line-clamp-1 text-[16px] font-semibold leading-snug text-ink decoration-line-strong underline-offset-4 hover:underline"
-        >
-          {title}
+      {workId ? (
+        <Link to={`/book/${workId}`} tabIndex={-1} aria-hidden>
+          <BookCover src={cover} alt="" title={title} author={author} className="w-[44px]" />
         </Link>
+      ) : (
+        <BookCover src={cover} alt="" title={title} author={author} className="w-[44px]" />
+      )}
+      <div className="min-w-0">
+        {workId ? (
+          <Link
+            to={`/book/${workId}`}
+            className="line-clamp-1 text-[16px] font-semibold leading-snug text-ink decoration-line-strong underline-offset-4 hover:underline"
+          >
+            {title}
+          </Link>
+        ) : (
+          <p className="line-clamp-1 text-[16px] font-semibold leading-snug text-ink">{title}</p>
+        )}
         <p className="mt-0.5 flex min-w-0 gap-x-3 text-[13px] text-ink-muted">
           <span className="shrink-0">{author}</span>
           {edition && <span className="truncate">{edition}</span>}

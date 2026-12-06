@@ -2,6 +2,10 @@ import type { VolumeLog, SetCompletionLog } from '../types';
 
 export type ReadingState = 'unread' | 'reading' | 'completed';
 
+/** 이 기기 카탈로그에 없는 작품·시리즈를 가리키는 기록의 표기. 기록은 숨기지 않고 이렇게 보인다. */
+export const MISSING_WORK_TITLE = '카탈로그에 아직 없는 책';
+export const MISSING_SERIES_TITLE = '카탈로그에 아직 없는 시리즈';
+
 export const READING_STATE_LABEL: Record<ReadingState, string> = {
   unread: '안 읽음',
   reading: '읽는 중',

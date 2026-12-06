@@ -223,7 +223,7 @@ function ManageLibraryPanel() {
   async function deleteWork(work: ManageWork) {
     const ok = await confirm({
       title: `${josa(`“${work.title}”`, '을', '를')} 지울까요?`,
-      description: '이 작품의 판본과 이 기기의 읽기 기록이 함께 지워지며 되돌릴 수 없습니다. 필요하면 먼저 설정에서 백업해 두세요.',
+      description: '이 작품의 판본과 모든 기기의 읽기 기록이 함께 지워지며 되돌릴 수 없습니다. 필요하면 먼저 설정에서 백업해 두세요.',
       confirmLabel: '영구히 지우기',
       tone: 'danger',
     });

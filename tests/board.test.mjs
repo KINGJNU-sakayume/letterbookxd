@@ -301,3 +301,20 @@ test('기록 없음·미리보기(허용 안 됨)·연결 안 됨이면 보내�
   assert.equal(await off.make().changed(), 'not_connected');
   for (const e of [empty, notAllowed, off]) assert.equal(e.puts().length, 0);
 });
+
+test('카탈로그에 그 권(판본)이 없어도 작품이 있으면 읽는 중에 보이고, 작품까지 없으면 다음 후보가 자리를 채운다 (H6)', () => {
+  const at = '2026-11-06T03:00:00.000Z';
+  const gonePrinting = vol('e-gone', 'w-forest', '숲길', 'reading', at, 30); // 작품은 있고 판본만 없음
+  const m = buildBoardTiles({ records: [gonePrinting], catalog }, NOW);
+  check(m);
+  const reading = m.tiles.find((t) => t.id === 'reading');
+  assert.equal(reading.data.title, '밤의 숲');
+  assert.equal(reading.data.progress, undefined, '쪽수를 모르면 진행 막대 없음');
+  assert.match(reading.data.sub, /숲길/);
+
+  const goneWork = vol('e-nowhere', 'w-nowhere', '없는 출판사', 'reading', '2026-11-06T05:00:00.000Z');
+  const forest = vol('e-forest', 'w-forest', '숲길', 'reading', '2026-11-05T03:00:00.000Z', 61);
+  const m2 = buildBoardTiles({ records: [goneWork, forest], catalog }, NOW);
+  check(m2);
+  assert.equal(m2.tiles.find((t) => t.id === 'reading').data.title, '밤의 숲');
+});

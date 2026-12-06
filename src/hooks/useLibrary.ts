@@ -4,7 +4,7 @@ import type { CatalogEdition, CatalogWork } from '../store/catalogStore';
 import type { VolumeLog } from '../types';
 import { parseEditionSetId, parseVolumeId } from '../utils/editionUtils';
 import { progressPercent, volumeLabel } from '../utils/format';
-import { bestCompletion, latestReadingLog, workReadingState, type ReadingState } from '../utils/readingState';
+import { bestCompletion, latestReadingLog, workReadingState, MISSING_WORK_TITLE, type ReadingState } from '../utils/readingState';
 
 export interface WorkStatus {
   state: ReadingState;
@@ -37,7 +37,10 @@ export function useWorkStatuses(works: CatalogWork[]): Map<string, WorkStatus> {
 
 export interface ReadingItem {
   log: VolumeLog;
-  work: CatalogWork;
+  /** 이 기기 카탈로그에 없는 책이면 null. 그래도 목록에서 빼지 않는다. */
+  work: CatalogWork | null;
+  title: string;
+  author: string;
   edition: CatalogEdition | undefined;
   publisher: string;
   /** 여러 권짜리 판본일 때만 '2권' 같은 표시 */
@@ -52,14 +55,16 @@ export function useReadingItems(works: CatalogWork[]): ReadingItem[] {
     return volumeLogs
       .filter((l) => l.readingState === 'reading')
       .map((log) => {
-        const work = byId.get(log.workId);
-        if (!work) return null;
-        const edition = work.editions.find((e) => e.id === parseVolumeId(log.volumeId));
+        const work = byId.get(log.workId) ?? null;
+        const edition = work?.editions.find((e) => e.id === parseVolumeId(log.volumeId));
         const publisher = edition?.publisher || parseEditionSetId(log.editionSetId).publisher;
-        const multi = work.editions.filter((e) => e.publisher === publisher).length > 1;
-        return { log, work, edition, publisher, volume: multi ? volumeLabel(edition?.volume_number) : '' };
+        const multi = !!work && work.editions.filter((e) => e.publisher === publisher).length > 1;
+        const item: ReadingItem = {
+          log, work, edition, publisher, volume: multi ? volumeLabel(edition?.volume_number) : '',
+          title: work?.title ?? MISSING_WORK_TITLE, author: work?.author ?? '',
+        };
+        return item;
       })
-      .filter((x): x is ReadingItem => x !== null)
       .sort((a, b) => (b.log.updatedAt ?? b.log.createdAt).localeCompare(a.log.updatedAt ?? a.log.createdAt));
   }, [works, volumeLogs]);
 }

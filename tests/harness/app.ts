@@ -52,3 +52,7 @@ export {
 } from '../../src/services/kakaoCover';
 export { coverTargets, judgeCover, applyCoverChanges, coverReport, refreshCovers } from '../../src/services/coverMigration';
 export { BookCover } from '../../src/components/ui/BookCover';
+export { useCatalogStore } from '../../src/store/catalogStore';
+export { BookshelfPage } from '../../src/pages/BookshelfPage';
+export { ReadingLogPage } from '../../src/pages/ReadingLogPage';
+export { isProtectedCompletion } from '../../src/domain/logs/cascade';
