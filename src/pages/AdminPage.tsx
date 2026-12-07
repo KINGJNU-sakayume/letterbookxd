@@ -11,6 +11,7 @@ import {
 import { CatalogEditBar } from '../components/admin/CatalogEditBar';
 import { getAdditionWorkSources, getCatalog } from '../services/catalogSource';
 import { findDuplicateSuspects, type DuplicateSuspects } from '../catalog/additions';
+import { BiblioPanel } from '../components/admin/BiblioPanel';
 import { KakaoCoverPanel, KakaoKeyBox } from '../components/admin/KakaoCoverPanel';
 import { bestKakaoCover, lookupKakaoCover } from '../services/kakaoCover';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -29,7 +30,7 @@ import { useCatalogStore } from '../store/catalogStore';
 import { josa, matchesQuery } from '../lib/hangul';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
-type Tab = 'manage' | 'work' | 'edition' | 'author' | 'series' | 'covers' | 'flowchart';
+type Tab = 'manage' | 'work' | 'edition' | 'author' | 'series' | 'covers' | 'biblio' | 'flowchart';
 
 const TABS: { value: Tab; label: string; description: string }[] = [
   { value: 'manage', label: '작품 목록', description: '등록된 작품을 찾아 고치거나 지웁니다.' },
@@ -38,6 +39,7 @@ const TABS: { value: Tab; label: string; description: string }[] = [
   { value: 'author', label: '작가 추가', description: '같은 이름이 있으면 덮어씁니다.' },
   { value: 'series', label: '시리즈 추가', description: '여러 작품을 묶는 시리즈를 만듭니다.' },
   { value: 'covers', label: '표지 바꾸기', description: '알라딘 표지를 카카오 책 검색의 원본 표지로 바꾸고, 카카오 표지는 가끔 다시 확인합니다.' },
+  { value: 'biblio', label: '서지 보강', description: 'Claude에서 등록한 책 중 ISBN·쪽수·표지가 빠진 판본을 국립중앙도서관에서 한꺼번에 찾아 채웁니다. 채운 내용은 다른 기기에도 퍼집니다.' },
   { value: 'flowchart', label: '읽기 순서', description: '작가별 추천 읽기 순서를 그립니다.' },
 ];
 
@@ -119,6 +121,7 @@ export function AdminPage() {
                 : tab === 'edition' ? <EditionForm />
                 : tab === 'author' ? <AuthorForm />
                 : tab === 'covers' ? <KakaoCoverPanel />
+                : tab === 'biblio' ? <BiblioPanel />
                 : <SeriesForm />}
             </>
           )}

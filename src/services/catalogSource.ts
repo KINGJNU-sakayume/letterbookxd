@@ -22,6 +22,7 @@ import {
   type AdditionRow,
   type AdditionTombstone,
   type AdditionsState,
+  type BiblioState,
   type CatalogRow,
 } from '../catalog/additions';
 import { notifyAdditionsChanged } from '../domain/sync/changeSignal';
@@ -244,6 +245,35 @@ export function writeAdditions(
       writeAdditionChanges(db, change.puts ?? [], change.deletes ?? []),
     );
     if (change.puts?.length || change.deletes?.length) notifyAdditionsChanged(opts.immediate === true);
+  });
+}
+
+/** 서지 보강 화면용: 유효 카탈로그, 추가분, 기반(번들·편집본) 판본 id */
+export async function getBiblioSources(): Promise<{ catalog: CatalogData; additions: AdditionsState; baseEditionIds: Set<string> }> {
+  const s = await current();
+  return { catalog: s.catalog, additions: s.additions, baseEditionIds: new Set(s.base.editions.map((e) => e.id)) };
+}
+
+/**
+ * 추가분 판본의 서지 상태만 바꾼다 (「그대로 두기」 = skipped). 행은 그대로, 새 도장으로 써서 다른 기기에도 퍼진다.
+ * @returns 바꾼 판본 수
+ */
+export function setAdditionBiblio(editionIds: string[], biblio: BiblioState): Promise<number> {
+  return enqueue(async () => {
+    const db = getDb();
+    let n = 0;
+    await db.transaction('rw', [db.additions, db.additionTombstones, db.settings], async () => {
+      const puts: AdditionPut[] = [];
+      for (const id of editionIds) {
+        const row = await db.additions.get(additionKey('edition', id));
+        if (!row || !validateAdditionRow(row) || row.meta.biblio === biblio) continue;
+        puts.push({ kind: 'edition', id, row: row.row, meta: { ...row.meta, biblio } });
+      }
+      await writeAdditionChanges(db, puts, []);
+      n = puts.length;
+    });
+    if (n) notifyAdditionsChanged();
+    return n;
   });
 }
 

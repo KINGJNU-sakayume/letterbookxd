@@ -84,3 +84,7 @@ export {
   planBookEntry, chooseBiblio, withBiblio, isbnOwner, bookEntryPuts, planWorkId, autoApplyReasons, describeBookEntry,
 } from '../../src/lifehub/bookEntry';
 export { appliedWorkId, applyBookEntry, fillEditions, catalogSyncActive, bookEntryIds, planFor } from '../../src/lifehub/bookEntryApply';
+export { applyBiblioFills, biblioTargets, findBiblio, missingBiblio } from '../../src/services/biblioFill';
+export { getBiblioSources, setAdditionBiblio } from '../../src/services/catalogSource';
+export { BiblioPanel } from '../../src/components/admin/BiblioPanel';
+export { CatalogEditBar } from '../../src/components/admin/CatalogEditBar';

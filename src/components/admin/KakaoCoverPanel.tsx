@@ -132,7 +132,7 @@ export function KakaoCoverPanel() {
       const done = new Set(changes.map((c) => c.editionId));
       setRows((rs) => rs.map((r) => (done.has(r.editionId) ? { ...r, applied: true, checked: false } : r)));
       void useCatalogStore.getState().reload();
-      setStatus({ type: 'success', text: `표지 ${n}개를 바꿨습니다. 위의 「카탈로그 JSON 내보내기」로 내려받아 src/data/catalog.json에 덮어써 커밋하세요.` });
+      setStatus({ type: 'success', text: `표지 ${n}개를 바꿨습니다. 등록한 책(추가분)의 표지는 책 목록 동기화로 다른 기기에 퍼지고, 그 밖의 책은 위의 「카탈로그 JSON 내보내기」로 내려받아 src/data/catalog.json에 덮어써 커밋하세요.` });
     } catch (err) {
       setStatus({ type: 'error', text: err instanceof Error ? err.message : '바꾸지 못했습니다.' });
     }
