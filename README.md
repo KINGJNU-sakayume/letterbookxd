@@ -4,6 +4,15 @@
 
 ---
 
+## 시작 안내 · Quick start
+
+책을 찾고 실제로 읽은 판본을 확인한 뒤 독서 기록을 남기세요. 다른 기기와의 병합 규칙은 저장소 계층에서 확인할 수 있습니다.
+
+Find a book, check the edition you read and log your progress. The storage layer contains the merge rules for reading records across devices.
+
+- 관련 파일 · Explore — [`src/storage`](src/storage)
+- 로컬 실행 · Run locally — `npm ci && npm run dev`
+
 ## 1. Project Overview
 
 **letterbookxd** (책장, "bookshelf") is a Korean-focused single-page application for tracking personal reading history. It is a single-owner app with no sign-in: reading records live in the browser (IndexedDB) and the catalogue ships with the site as JSON. It lets the owner catalogue their book collection across multiple publishers and editions, record per-volume reading progress, rate completed works, and visualize reading habits through statistics. The app models the nuances of Korean book publishing — multiple translation editions, volume series (권/상/중/하), and author-centric browsing.
