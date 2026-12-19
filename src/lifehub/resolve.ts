@@ -38,7 +38,7 @@ export function findWorks<W extends MatchWork>(q: BookQuery, works: W[]): { exac
 /** Publishers (edition sets) of a work, with the one the proposal names (or the only one) preselected. */
 export function publishersOf(work: MatchWork, q: BookQuery): { publishers: string[]; preselected: string | null } {
   const publishers = Array.from(new Set(work.editions.map((e) => e.publisher ?? ''))).sort((a, b) => a.localeCompare(b, 'ko'));
-  if (publishers.length === 1) return { publishers, preselected: publishers[0] };
+  if (publishers.length === 1 && !q.publisher) return { publishers, preselected: publishers[0] };
   if (q.publisher) {
     const wanted = normalizeTitle(q.publisher);
     const hits = publishers.filter((p) => normalizeTitle(p) === wanted);
@@ -47,14 +47,17 @@ export function publishersOf(work: MatchWork, q: BookQuery): { publishers: strin
   return { publishers, preselected: null };
 }
 
-const volumeOf = (e: MatchEdition) => parseInt(e.volume_number || '1', 10) || 1;
+const volumeOf = (e: MatchEdition) => {
+  const label = e.volume_number?.trim() || '1';
+  return /^\d+$/.test(label) ? Number(label) : null;
+};
 
 /** Volumes of one edition set in order, with the proposed (or the only) volume preselected. */
 export function volumesOf<E extends MatchEdition>(work: { editions: E[] }, publisher: string, volume: number | null): { volumes: E[]; preselected: E | null } {
   const volumes = work.editions
     .filter((e) => (e.publisher ?? '') === publisher)
     .sort((a, b) => (a.volume_number ?? '').localeCompare(b.volume_number ?? '', undefined, { numeric: true }));
-  if (volumes.length === 1) return { volumes, preselected: volumes[0] };
+  if (volumes.length === 1 && volume === null) return { volumes, preselected: volumes[0] };
   if (volume !== null) {
     const hits = volumes.filter((e) => volumeOf(e) === volume);
     if (hits.length === 1) return { volumes, preselected: hits[0] };

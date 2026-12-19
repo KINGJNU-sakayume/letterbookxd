@@ -2,7 +2,7 @@ import './setup.mjs';
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  useLogStore, useBookStore, getDb, resetDbForTests, setBundledCatalogLoader, LOG_ID_PATTERN,
+  recordProposal, useLogStore, useBookStore, getDb, resetDbForTests, setBundledCatalogLoader, LOG_ID_PATTERN,
   decideSetCompletion, decideSeriesCompletion,
 } from '../.test-dist/app.js';
 
@@ -245,4 +245,50 @@ test('deleteLogsByWorkId와 applyImport', async () => {
   assert.equal(store().getSetCompletionLog('set2').rating, 4);
   const raw = (await stored()).find((r) => r.id === 'imported_1');
   assert.equal(raw.extra, undefined);
+});
+
+const proposalEdition = { id: 'demo', work_id: 'w3', volume_number: '', publisher: '가상', page_count: 100, created_at: T };
+function proposalFixture(t) {
+  const storage = new Map();
+  const original = globalThis.localStorage;
+  const session = globalThis.sessionStorage;
+  globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
+  globalThis.sessionStorage = globalThis.localStorage;
+  t.after(() => { globalThis.localStorage = original; globalThis.sessionStorage = session; });
+  setBundledCatalogLoader(async () => structuredClone({ ...CATALOG, editions: [proposalEdition] }));
+  const save = (key, page, extra = {}) => recordProposal(key, CATALOG.works[2], '가상', proposalEdition,
+    { state: 'reading', page, rating: null, liked: false, date: null, ...extra });
+  return { save, hasReceipt: key => [...storage.values()].some(s => Object.hasOwn(JSON.parse(s), key)) };
+}
+
+test('쓰기 실패 시 기존 읽는 중 기록으로 영수증을 만들지 않고 재시도할 수 있다', async t => {
+  const { save, hasReceipt } = proposalFixture(t);
+  assert.equal(await save('first', 25), true);
+  const hook = getDb().logs.hook('updating');
+  const fail = () => { throw new Error('synthetic write failure'); };
+  hook.subscribe(fail);
+  try {
+    assert.equal(await save('retry', 73), false);
+    assert.equal(hasReceipt('retry'), false);
+    assert.equal((await stored())[0].currentPage, 25);
+  } finally { hook.unsubscribe(fail); }
+  assert.equal(await save('retry', 73), true);
+  assert.equal(hasReceipt('retry'), true);
+  assert.deepEqual((await stored()).map(r => r.currentPage), [73]);
+});
+
+test('읽기 제안은 판본의 마지막 쪽까지만 저장한다', async t => {
+  const { save, hasReceipt } = proposalFixture(t);
+  assert.equal(await save('overflow', 150), false);
+  assert.equal(hasReceipt('overflow'), false);
+  assert.equal((await stored()).length, 0);
+  assert.equal(await save('last', 100), true);
+  assert.equal(hasReceipt('last'), true);
+});
+
+test('완독 날짜와 새 세트 날짜를 함께 저장하고 영수증을 남긴다', async t => {
+  const { save, hasReceipt } = proposalFixture(t);
+  assert.equal(await save('dated', null, { state: 'completed', date: '2026-01-03' }), true);
+  assert.deepEqual((await stored()).map(r => r.createdAt), Array(2).fill('2026-01-03T03:00:00.000Z'));
+  assert.equal(hasReceipt('dated'), true);
 });

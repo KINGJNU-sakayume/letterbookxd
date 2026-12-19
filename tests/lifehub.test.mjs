@@ -164,3 +164,14 @@ test('카탈로그 공유: 작품·판본 목록, 바뀔 때만 보내고 409는
   await sync(deps, cat);
   assert.equal(deps.calls.filter((c) => c.init?.method === 'PUT').length, 0, '바뀌지 않으면 보내지 않는다');
 });
+
+test('단일 후보라도 제안한 출판사·권이 다르면 자동 반영하지 않는다', () => {
+  const query = { ...q({ author: '가상 작가' }), status: 'approved', needsAppReview: false };
+  assert.equal(autoPlan({ ...query, publisher: '다른 곳' }, works, true), null);
+  assert.equal(autoPlan({ ...query, volume: 2 }, works, true), null);
+  assert.equal(autoPlan({ ...query, publisher: '가상 출판', volume: 1 }, works, true).edition.id, 'e1');
+  for (const volume_number of ['상', '1부', '하']) {
+    const work = { editions: [{ publisher: '가', volume_number }] };
+    assert.equal(volumesOf(work, '가', 1).preselected, null);
+  }
+});

@@ -88,3 +88,4 @@ export { applyBiblioFills, biblioTargets, findBiblio, missingBiblio } from '../.
 export { getBiblioSources, setAdditionBiblio } from '../../src/services/catalogSource';
 export { BiblioPanel } from '../../src/components/admin/BiblioPanel';
 export { CatalogEditBar } from '../../src/components/admin/CatalogEditBar';
+export { recordProposal } from '../../src/lifehub/apply';

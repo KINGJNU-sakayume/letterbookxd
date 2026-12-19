@@ -7,7 +7,7 @@ import { useLogStore } from '../store/logStore';
 import { useCatalogStore, type CatalogEdition, type CatalogWork } from '../store/catalogStore';
 import { createVolumeRef } from '../domain/books/identity';
 import { findWorks, publishersOf, volumesOf } from './resolve';
-import { recordProposal } from './apply';
+import { pageLimit, recordProposal } from './apply';
 import { isBookEntry, type Proposal, type ReadingProposal } from './remote';
 import { markBookRegistered, markReviewed, rejectProposal, useHubStore } from './hubStore';
 import { BookEntryDialog } from './BookEntryDialog';
@@ -58,8 +58,8 @@ function ReviewDialog({ proposal, onClose, onSaved }: { proposal: ReadingProposa
     setEdition(work ? volumesOf(work, pub, query.volume).preselected : null);
   };
 
-  const pageNumber = form.page.trim() === '' ? null : Number(form.page);
-  const pageInvalid = pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 20000);
+  const pageNumber = form.state !== 'reading' || form.page.trim() === '' ? null : Number(form.page);
+  const pageInvalid = pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageLimit(edition));
   const dateInvalid = form.date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(form.date);
 
   async function approve() {
@@ -69,7 +69,7 @@ function ReviewDialog({ proposal, onClose, onSaved }: { proposal: ReadingProposa
       const ok = await recordProposal(proposal.key, work, publisher, edition, {
         state: form.state, page: pageNumber, rating: form.rating, liked: form.liked, date: form.date || null,
       });
-      if (!ok) return; // the store already showed the error
+      if (!ok) return;
       toast(`${work.title}${volumeLabel(edition)}: ${STATE_LABEL[form.state]}으로 기록했습니다.`);
       onSaved();
     } catch (err) {
@@ -123,17 +123,17 @@ function ReviewDialog({ proposal, onClose, onSaved }: { proposal: ReadingProposa
           )}
         </fieldset>
 
-        {work && publishers.length > 1 && (
+        {work && (publishers.length > 1 || (publishers.length === 1 && query.publisher && publishersOf(work, query).preselected === null)) && (
           <div>
             <label className="field-label" htmlFor={`${uid}-pub`}>판본</label>
-            <select id={`${uid}-pub`} className="field field-select" value={publisher ?? ''} onChange={(e) => pickPublisher(e.target.value)}>
+            <select id={`${uid}-pub`} className="field field-select" value={publisher === null ? '' : publishers.indexOf(publisher)} onChange={(e) => pickPublisher(publishers[Number(e.target.value)])}>
               <option value="" disabled>판본을 고르세요</option>
-              {publishers.map((p) => <option key={p} value={p}>{p || '출판사 없음'}</option>)}
+              {publishers.map((p, i) => <option key={p} value={i}>{p || '출판사 없음'}</option>)}
             </select>
           </div>
         )}
 
-        {work && publisher !== null && volumes.length > 1 && (
+        {work && publisher !== null && (volumes.length > 1 || (volumes.length === 1 && query.volume !== null && volumesOf(work, publisher, query.volume).preselected === null)) && (
           <div>
             <label className="field-label" htmlFor={`${uid}-vol`}>권</label>
             <select id={`${uid}-vol`} className="field field-select" value={edition?.id ?? ''} onChange={(e) => setEdition(volumes.find((v) => v.id === e.target.value) ?? null)}>
@@ -160,7 +160,7 @@ function ReviewDialog({ proposal, onClose, onSaved }: { proposal: ReadingProposa
             {form.state === 'reading' ? (
               <div>
                 <label className="field-label" htmlFor={`${uid}-page`}>읽은 쪽</label>
-                <input id={`${uid}-page`} type="number" inputMode="numeric" min={1} className="field tnum w-32" value={form.page} aria-invalid={pageInvalid}
+                <input id={`${uid}-page`} type="number" inputMode="numeric" min={1} max={pageLimit(edition)} className="field tnum w-32" value={form.page} aria-invalid={pageInvalid}
                   onChange={(e) => setForm((f) => ({ ...f, page: e.target.value }))} />
               </div>
             ) : (
