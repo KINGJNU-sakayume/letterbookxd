@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { useCatalogStore } from '../../store/catalogStore';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { useOutsideClick } from '../../hooks/useOutsideClick';
 import { highlightRange, josa, matchRank } from '../../lib/hangul';
 import { compareKo } from '../../utils/format';
 import { BookCover } from '../ui/BookCover';
@@ -82,7 +80,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, range[0])}
-      <mark className="rounded-[2px] bg-reading-light px-px text-reading-dark">{text.slice(range[0], range[1])}</mark>
+      <mark className="rounded-[2px] bg-line px-px text-ink">{text.slice(range[0], range[1])}</mark>
       {text.slice(range[1])}
     </>
   );
@@ -131,11 +129,12 @@ function Results({ listId, query, results, active, onHover, onPick }: ResultsPro
             <button
               type="button"
               role="option"
+              tabIndex={-1}
               id={`${listId}-${i}`}
               aria-selected={i === active}
               onMouseMove={() => onHover(i)}
               onClick={() => onPick(r)}
-              className={`flex w-full items-center gap-3 px-4 py-2 text-left transition-colors ${i === active ? 'bg-paper-sunken' : ''}`}
+              className={`flex w-full items-center gap-3 px-4 py-2 text-left transition-colors ${i === active ? 'bg-paper-deep' : ''}`}
             >
               {r.kind === 'author' ? (
                 <Portrait src={r.image} name={r.title} shape="circle" className="h-9 w-9 shrink-0" />
@@ -195,149 +194,135 @@ function useSearchBox(onDone: () => void) {
   return { query, change, active, setActive, results, pick, onKeyDown, load };
 }
 
-function InlineSearch() {
+const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+
+/** 상단 바의 검색 단추와, 눌렀을 때 뜨는 검색 창. 넓은 화면은 가운데 위에, 전화기에서는 화면 전체에 뜬다. */
+export function GlobalSearch() {
   const [open, setOpen] = useState(false);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const close = useCallback(() => {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const hide = useCallback(() => setOpen(false), []);
+  const box = useSearchBox(hide);
+  const { load } = box;
+
+  const show = useCallback(() => {
+    setOpen(true);
+    void load();
+  }, [load]);
+  /** 고르지 않고 닫으면 초점을 검색 단추로 돌려준다 */
+  const dismiss = useCallback(() => {
     setOpen(false);
-    inputRef.current?.blur();
+    triggerRef.current?.focus();
   }, []);
-  const box = useSearchBox(close);
-  const dismiss = useCallback(() => setOpen(false), []);
-  useOutsideClick(boxRef, open, dismiss);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
-      if (document.querySelector('[aria-modal="true"]')) return;
-      if ((e.key === '/' && !typing) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+      const shortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+      if (open) {
+        if (e.key !== 'Escape' && !shortcut) return;
         e.preventDefault();
-        inputRef.current?.focus();
+        dismiss();
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
+      if (shortcut || (e.key === '/' && !typing)) {
+        e.preventDefault();
+        show();
       }
     }
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
-
-  return (
-    <div ref={boxRef} className="relative">
-      <div className="flex h-10 w-64 items-center gap-2 field-shell xl:w-80 2xl:w-96">
-        <Search size={16} className="shrink-0 text-ink-faint" aria-hidden />
-        <input
-          ref={inputRef}
-          type="search"
-          value={box.query}
-          onChange={(e) => {
-            box.change(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => {
-            setOpen(true);
-            void box.load();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              if (box.query) box.change('');
-              else close();
-              return;
-            }
-            box.onKeyDown(e);
-          }}
-          placeholder="제목, 작가 검색"
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-activedescendant={open && box.results.length ? `${listId}-${box.active}` : undefined}
-          aria-label="책 검색"
-          className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] text-ink outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
-        />
-        {box.query ? (
-          <button type="button" onClick={() => { box.change(''); inputRef.current?.focus(); }} className="rounded p-0.5 text-ink-faint hover:text-ink" aria-label="검색어 지우기">
-            <X size={15} />
-          </button>
-        ) : (
-          <kbd className="kbd" title="어디서든 / 키로 검색">/</kbd>
-        )}
-      </div>
-      {open && (
-        <div className="animate-drop panel absolute right-0 top-[calc(100%+8px)] z-50 max-h-[min(70vh,560px)] w-[min(520px,calc(100vw-2rem))] overflow-y-auto shadow-pop">
-          <Results listId={listId} query={box.query} results={box.results} active={box.active} onHover={box.setActive} onPick={box.pick} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function OverlaySearch() {
-  const [open, setOpen] = useState(false);
-  const listId = useId();
-  const close = useCallback(() => setOpen(false), []);
-  const box = useSearchBox(close);
+  }, [open, show, dismiss]);
 
   useEffect(() => {
     if (!open) return;
     const { overflow } = document.body.style;
     document.body.style.overflow = 'hidden';
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = overflow;
-      document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  /** Tab이 창 밖으로 나가지 않게 창 안의 조작부만 돈다 */
+  function keepFocusInside(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Tab') return;
+    const stops = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('input, button:not([tabindex="-1"])') ?? []);
+    if (stops.length === 0) return;
+    e.preventDefault();
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+  }
 
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
-        className="btn-icon"
         aria-label="검색"
-        onClick={() => {
-          setOpen(true);
-          void box.load();
-        }}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+K Control+K /"
+        onClick={show}
+        className="inline-flex h-9 min-w-9 items-center justify-center gap-2 rounded-control px-2 text-ink-soft transition-colors hover:bg-paper-sunken hover:text-ink coarse:h-11 coarse:min-w-11"
       >
-        <Search size={19} />
+        <Search size={17} strokeWidth={1.75} aria-hidden />
+        <kbd className="kbd max-md:hidden">{IS_APPLE ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
       {open &&
         createPortal(
-          <div className="animate-fade-in fixed inset-0 z-[70] flex flex-col bg-paper" role="dialog" aria-modal="true" aria-label="검색">
-            <div className="page-x flex h-16 shrink-0 items-center gap-3 border-b border-line">
-              <Search size={18} className="shrink-0 text-ink-faint" aria-hidden />
-              <input
-                autoFocus
-                type="search"
-                value={box.query}
-                onChange={(e) => box.change(e.target.value)}
-                onKeyDown={box.onKeyDown}
-                placeholder="제목, 작가 검색"
-                role="combobox"
-                aria-expanded
-                aria-controls={listId}
-                aria-activedescendant={box.results.length ? `${listId}-${box.active}` : undefined}
-                aria-label="책 검색"
-                className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
-              />
-              <button type="button" onClick={close} className="btn btn-ghost -mr-2">
-                닫기
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-              <Results listId={listId} query={box.query} results={box.results} active={box.active} onHover={box.setActive} onPick={box.pick} />
+          <div className="fixed inset-0 z-[70] flex justify-center sm:px-6 sm:pt-[12vh]">
+            <div className="animate-fade-in absolute inset-0 bg-ink/30" onClick={dismiss} aria-hidden />
+            <div
+              ref={panelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="검색"
+              onKeyDown={keepFocusInside}
+              className="animate-drop relative flex w-full flex-col overflow-hidden bg-paper sm:h-fit sm:max-h-[70vh] sm:max-w-[600px] sm:rounded-card sm:border sm:border-line sm:shadow-pop"
+            >
+              <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
+                <Search size={17} className="shrink-0 text-ink-faint" aria-hidden />
+                <input
+                  ref={inputRef}
+                  autoFocus
+                  type="search"
+                  value={box.query}
+                  onChange={(e) => box.change(e.target.value)}
+                  onKeyDown={box.onKeyDown}
+                  placeholder="제목, 작가 검색"
+                  role="combobox"
+                  aria-expanded={box.results.length > 0}
+                  aria-controls={listId}
+                  aria-activedescendant={box.results.length ? `${listId}-${box.active}` : undefined}
+                  aria-label="책 검색"
+                  className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
+                />
+                {box.query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      box.change('');
+                      inputRef.current?.focus();
+                    }}
+                    className="btn-icon btn-icon-sm"
+                    aria-label="검색어 지우기"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+                <button type="button" onClick={dismiss} className="btn btn-ghost btn-sm -mr-2">
+                  닫기
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+                <Results listId={listId} query={box.query} results={box.results} active={box.active} onHover={box.setActive} onPick={box.pick} />
+              </div>
             </div>
           </div>,
           document.body,
         )}
     </>
   );
-}
-
-export function GlobalSearch() {
-  const wide = useMediaQuery('(min-width: 1024px)');
-  return wide ? <InlineSearch /> : <OverlaySearch />;
 }

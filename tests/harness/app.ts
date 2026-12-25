@@ -39,7 +39,7 @@ export { deriveHubView, formatSyncTime } from '../../src/lifehub/hubStatus';
 export { useHubStore } from '../../src/lifehub/hubStore';
 export { ProposalStrip, LifeHubPanel } from '../../src/lifehub/LifeHubPanel';
 export { LifeHubSection } from '../../src/lifehub/LifeHubSection';
-export { AccountMenu } from '../../src/components/layout/AccountMenu';
+export { SettingsLink } from '../../src/components/layout/SettingsLink';
 export {
   buildBoardTiles, clip, coverOf, hasBoardData, monoOf, shortDate, IMAGE_ORIGINS, LINK_ORIGINS, APP_HREF,
 } from '../../src/board/tiles';

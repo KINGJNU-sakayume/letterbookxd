@@ -22,12 +22,12 @@ export function LikeButton({ liked, onToggle, compact = false, disabled = false 
         compact ? 'w-8 coarse:w-11' : 'border px-2.5 coarse:px-3.5 coarse:text-[14px]'
       } ${
         liked
-          ? `text-ink ${compact ? 'hover:bg-paper-sunken' : 'border-ink bg-paper-sunken hover:bg-paper-deep'}`
+          ? `text-heart ${compact ? 'hover:bg-paper-sunken' : 'border-line-strong bg-paper hover:bg-paper-sunken'}`
           : `text-ink-faint hover:text-ink ${compact ? 'hover:bg-paper-sunken' : 'border-line bg-paper-raised hover:border-line-strong'}`
       }`}
     >
-      <Heart size={15} className={liked ? 'fill-ink' : ''} aria-hidden />
-      {!compact && '인생책'}
+      <Heart size={15} className={liked ? 'fill-heart' : ''} aria-hidden />
+      {!compact && <span className={liked ? 'text-ink' : ''}>인생책</span>}
     </button>
   );
 }

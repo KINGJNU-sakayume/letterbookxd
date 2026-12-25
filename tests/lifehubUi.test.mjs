@@ -25,7 +25,7 @@ Object.defineProperty(globalThis, 'location', { value: { origin: 'http://localho
 
 const {
   ensureSyncOn, deriveHubView, formatSyncTime, readConfig, writeConfig,
-  ProposalStrip, LifeHubPanel, LifeHubSection, AccountMenu,
+  ProposalStrip, LifeHubPanel, LifeHubSection, SettingsLink,
 } = await import('../.test-dist/app.js');
 
 const TOKENS_KEY = 'letterbookxd.lifehub.tokens.v1';
@@ -56,20 +56,20 @@ test('(1) 제안 0건이면 책장의 제안 진입점을 렌더하지 않는다
   assert.doesNotMatch(two, /Life Hub 연결|연결 해제|자동 반영/);
 });
 
-test('(2) 상태 C이면 계정 메뉴 버튼과 설정 항목에 점이 있고 접근성 이름에 (확인 필요)가 붙는다', () => {
+test('(2) 상태 C이면 상단의 설정 링크에 점이 있고 접근성 이름에 (확인 필요)가 붙는다', () => {
   connect(INBOX); // 동기화 권한이 없는 연결 → C
-  const c = render(h(AccountMenu, { initialOpen: true }));
-  assert.equal(dots(c), 2);
-  assert.match(c, /aria-label="내 서재 메뉴 \(확인 필요\)"/);
+  const c = render(h(SettingsLink));
+  assert.equal(dots(c), 1);
   assert.match(c, /aria-label="설정 · 백업 \(확인 필요\)"/);
 
   connect(FULL); // 정상 연결 → B
-  const b = render(h(AccountMenu, { initialOpen: true }));
+  const b = render(h(SettingsLink));
   assert.equal(dots(b), 0);
+  assert.match(b, /href="\/settings"/);
   assert.doesNotMatch(b, /확인 필요/);
 
   local.clear(); // 연결 전 → A
-  assert.equal(dots(render(h(AccountMenu, { initialOpen: true }))), 0);
+  assert.equal(dots(render(h(SettingsLink))), 0);
 });
 
 test('(3) 연결 전에는 설정의 Life Hub 섹션에만 「Life Hub 연결」 버튼이 있다', () => {
@@ -79,7 +79,7 @@ test('(3) 연결 전에는 설정의 Life Hub 섹션에만 「Life Hub 연결」
   assert.match(section, /<button[^>]*disabled=""[^>]*>Life Hub 연결<\/button>/);
   assert.match(section, /배포된 주소에서만 연결할 수 있어요\./);
   assert.doesNotMatch(render(h(LifeHubPanel)), /Life Hub 연결/);
-  assert.doesNotMatch(render(h(AccountMenu, { initialOpen: true })), /Life Hub 연결/);
+  assert.doesNotMatch(render(h(SettingsLink)), /Life Hub 연결/);
 
   // 소스 전체에서 「Life Hub 연결」 버튼 문구는 설정 섹션 한 곳에만 있다
   const files = [];

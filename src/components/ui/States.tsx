@@ -30,8 +30,8 @@ interface EmptyStateProps {
 export function EmptyState({ title, description, action, className = '' }: EmptyStateProps) {
   return (
     <div className={`well px-6 py-10 sm:px-8 ${className}`}>
-      <p className="font-serif text-[22px] font-bold tracking-[-0.03em] text-ink">{title}</p>
-      {description && <div className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-muted">{description}</div>}
+      <p className="text-[17px] font-semibold tracking-[-0.02em] text-ink">{title}</p>
+      {description && <div className="mt-1.5 max-w-xl text-[14px] leading-relaxed text-ink-muted">{description}</div>}
       {action && <div className="mt-6 flex flex-wrap gap-2">{action}</div>}
     </div>
   );
@@ -59,7 +59,7 @@ export function CoverGridSkeleton({ count = 12, className = '' }: { count?: numb
     <div className={className} aria-hidden>
       {Array.from({ length: count }, (_, i) => (
         <div key={i}>
-          <div className="skeleton aspect-[2/3] rounded-[2px]" />
+          <div className="skeleton aspect-[2/3] rounded-cover" />
           <div className="skeleton mt-3 h-3.5 w-4/5 rounded-sm" />
           <div className="skeleton mt-2 h-3 w-1/2 rounded-sm" />
         </div>

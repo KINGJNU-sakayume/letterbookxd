@@ -14,7 +14,7 @@ export function Portrait({ src, name, className = '', shape = 'rect' }: Portrait
   return (
     <div
       className={`relative overflow-hidden bg-paper-deep [container-type:inline-size] ${
-        shape === 'circle' ? 'rounded-full' : 'rounded-[3px]'
+        shape === 'circle' ? 'rounded-full' : 'rounded-cover'
       } ${className}`}
     >
       {showImage ? (
@@ -24,13 +24,13 @@ export function Portrait({ src, name, className = '', shape = 'rect' }: Portrait
           loading="lazy"
           decoding="async"
           onError={() => setFailedSrc(src)}
-          className="h-full w-full object-cover grayscale-[.15] sepia-[.12]"
+          className="h-full w-full object-cover"
         />
       ) : (
         <div
           role="img"
           aria-label={name}
-          className="flex h-full w-full items-center justify-center font-serif font-bold text-ink-faint"
+          className="flex h-full w-full items-center justify-center font-bold text-ink-faint"
           style={{ fontSize: 'clamp(13px, 36cqw, 88px)' }}
         >
           {name.trim().charAt(0)}
