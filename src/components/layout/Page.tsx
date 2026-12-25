@@ -1,40 +1,38 @@
 import { Link } from 'react-router-dom';
 import type { ReactNode } from 'react';
 
-/** 모든 화면의 본문 틀. 좌우 여백만 두고 화면 폭을 그대로 쓴다. */
+/** 모든 화면의 본문 틀 */
 export function Page({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <main id="main" tabIndex={-1} className={`page-x pb-28 pt-7 outline-none md:pb-20 lg:pt-10 ${className}`}>
+    <main id="main" tabIndex={-1} className={`page-x pb-28 pt-6 outline-none md:pb-20 lg:pt-8 ${className}`}>
       {children}
     </main>
   );
 }
 
 interface PageHeaderProps {
-  title: ReactNode;
-  kicker?: ReactNode;
-  description?: ReactNode;
+  title: string;
+  /** 제목 옆에 옅게 붙는 개수나 짧은 요약 */
+  count?: ReactNode;
   actions?: ReactNode;
-  children?: ReactNode;
   className?: string;
 }
 
-export function PageHeader({ title, kicker, description, actions, children, className = '' }: PageHeaderProps) {
+export function PageHeader({ title, count, actions, className = '' }: PageHeaderProps) {
   return (
-    <header className={`mb-8 pb-2 lg:mb-10 ${className}`}>
-      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
-        <div className="min-w-0">
-          {kicker && <div className="mb-2 text-[13px] text-ink-muted">{kicker}</div>}
-          <h1 className="text-balance font-serif text-[34px] font-bold leading-[1.02] tracking-[-0.035em] text-ink sm:text-[46px]">
-            {title}
-          </h1>
-          {description && <div className="mt-3 text-[15px] text-ink-muted">{description}</div>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <header className={`mb-6 flex min-h-9 flex-wrap items-center justify-between gap-x-6 gap-y-3 ${className}`}>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <h1 className="text-[24px] font-bold sm:text-[26px]">{title}</h1>
+        {count !== undefined && <span className="tnum text-[14px] text-ink-muted">{count}</span>}
       </div>
-      {children}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
+}
+
+/** 작품·시리즈·작가 화면의 큰 제목 */
+export function DetailTitle({ children }: { children: ReactNode }) {
+  return <h1 className="text-balance text-[28px] font-bold sm:text-[30px]">{children}</h1>;
 }
 
 interface SectionHeadingProps {
@@ -43,18 +41,35 @@ interface SectionHeadingProps {
   action?: ReactNode;
   id?: string;
   className?: string;
+  /** 아래에 선이 있는 탭이나 카드가 바로 이어지면 선을 뺀다 */
+  plain?: boolean;
 }
 
-/** 굵은 제목 아래로 먹 선 하나: 그 아래 목록이 이 선에서 시작한다 */
-export function SectionHeading({ title, count, action, id, className = '' }: SectionHeadingProps) {
+export function SectionHeading({ title, count, action, id, className = '', plain = false }: SectionHeadingProps) {
   return (
-    <div className={`mb-5 flex items-end gap-3 border-b border-ink pb-2.5 ${className}`}>
-      <h2 id={id} className="min-w-0 font-serif text-[22px] font-bold leading-tight tracking-[-0.03em] text-ink">
+    <div className={`flex items-center gap-2 ${plain ? 'mb-3' : 'mb-4 border-b border-line pb-2.5'} ${className}`}>
+      <h2 id={id} className="min-w-0 text-[16px]">
         {title}
       </h2>
-      {count !== undefined && <span className="tnum shrink-0 pb-0.5 text-[13px] text-ink-muted">{count}</span>}
+      {count !== undefined && <span className="tnum shrink-0 text-[14px] text-ink-muted">{count}</span>}
       {action && <div className="ml-auto shrink-0">{action}</div>}
     </div>
+  );
+}
+
+/** 표지 아래의 이름-값 줄. 값이 없는 줄은 그리지 않는다. */
+export function MetaRows({ rows, className = '' }: { rows: { label: string; value: ReactNode }[]; className?: string }) {
+  const shown = rows.filter((r) => r.value !== null && r.value !== undefined && r.value !== false && r.value !== '');
+  if (shown.length === 0) return null;
+  return (
+    <dl className={`divide-y divide-line text-[14px] ${className}`}>
+      {shown.map((r) => (
+        <div key={r.label} className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="shrink-0 text-ink-muted">{r.label}</dt>
+          <dd className="tnum min-w-0 text-right text-ink">{r.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -75,7 +90,7 @@ export function Breadcrumbs({ items, className = '' }: { items: Crumb[]; classNa
                 {c.label}
               </Link>
             ) : (
-              <span aria-current="page" className="truncate text-ink-soft">
+              <span aria-current="page" className="truncate font-medium text-ink">
                 {c.label}
               </span>
             )}

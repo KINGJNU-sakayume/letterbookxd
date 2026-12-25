@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { Page, PageHeader, SectionHeading } from '../components/layout/Page';
-import { CatalogEditBar } from '../components/admin/CatalogEditBar';
+import { CatalogEditActions, CatalogNotes } from '../components/admin/CatalogEditBar';
 import { formatDateTime } from '../components/admin/catalogFormat';
 import { Spinner } from '../components/ui/States';
 import { useConfirm } from '../components/ui/confirm';
@@ -54,19 +54,17 @@ export function SettingsPage() {
 
   return (
     <Page>
-      <PageHeader
-        title="설정 · 백업"
-        description="독서 기록은 이 브라우저(IndexedDB)에만 저장됩니다. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업해 두세요."
-      />
+      <PageHeader title="설정 · 백업" className="!mb-1" />
+      <p className="mb-6 text-[14px] text-ink-soft">독서 기록은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업해 두세요.</p>
 
-      <div className="grid gap-12 xl:grid-cols-2">
-        <section aria-labelledby="backup-export">
-          <SectionHeading id="backup-export" title="백업 내보내기" count={`기록 ${total}건`} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section aria-labelledby="backup-export" className="panel p-5">
+          <SectionHeading plain id="backup-export" title="백업 내보내기" count={`기록 ${total}건`} />
           <p className="text-[14px] leading-relaxed text-ink-soft">
             모든 독서 기록과, 있다면 이 기기의 카탈로그 편집본과 추가분(등록한 책)을 JSON 파일 하나로 내려받습니다.
             개인 기록이므로 공개 저장소에 커밋하지 마세요.
           </p>
-          <button type="button" disabled={exporting} onClick={() => void handleExport()} className="btn btn-primary mt-5">
+          <button type="button" disabled={exporting} onClick={() => void handleExport()} className="btn btn-primary mt-4">
             {exporting ? <Spinner /> : <Download size={15} aria-hidden />}
             백업 JSON 내보내기
           </button>
@@ -77,9 +75,12 @@ export function SettingsPage() {
 
       <LifeHubSection reviewPanel={<StaleReviewPanel />} />
 
-      <section aria-labelledby="catalog-status" className="mt-12">
-        <SectionHeading id="catalog-status" title="카탈로그" />
-        <CatalogEditBar compact />
+      <section aria-labelledby="catalog-status" className="panel mt-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h2 id="catalog-status" className="text-[16px]">카탈로그</h2>
+          <CatalogEditActions />
+        </div>
+        <CatalogNotes className="mt-3" />
       </section>
     </Page>
   );
@@ -170,13 +171,13 @@ function ImportSection() {
   }
 
   return (
-    <section aria-labelledby="backup-import">
-      <SectionHeading id="backup-import" title="불러오기" />
+    <section aria-labelledby="backup-import" className="panel p-5">
+      <SectionHeading plain id="backup-import" title="불러오기" />
       <p className="text-[14px] leading-relaxed text-ink-soft">
         이 앱에서 내보낸 백업 JSON을 고르세요.
         바로 저장하지 않고 먼저 무엇이 바뀌는지 보여 드립니다.
       </p>
-      <label className="btn btn-secondary mt-5 cursor-pointer">
+      <label className="btn btn-secondary mt-4 cursor-pointer">
         <Upload size={15} aria-hidden />
         파일 고르기
         <input ref={inputRef} type="file" accept=".json,application/json" className="sr-only" onChange={(e) => void handleFile(e)} />
@@ -257,10 +258,10 @@ function ImportPreview({
   const canApply = willWrite > 0 || (withCatalog && !!source.catalogOverride) || additionsWrite > 0;
 
   return (
-    <div className="panel mt-6 p-5">
-      <h3 className="font-serif text-[18px] font-bold text-ink">미리보기</h3>
+    <div className="mt-5 border-t border-line pt-5">
+      <h3 className="text-[15px]">미리보기</h3>
       <p className="mt-1 text-[13px] text-ink-muted">
-        책장 백업 파일
+        letterbookxd 백업 파일
         {source.exportedAt && ` · ${formatDateTime(source.exportedAt)}에 내보냄`}
       </p>
       <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
@@ -451,7 +452,7 @@ function StaleReviewPanel() {
     : '이 기기가 마지막으로 본 서버 시각을 알 수 없어서 아무것도 지우지 않아요.');
   return (
     <div className="rounded-control bg-paper-sunken p-4 text-[13px] text-ink-soft">
-      <h3 className="font-serif text-[16px] font-bold text-ink">서버 문서 검토</h3>
+      <h3 className="text-[15px]">서버 문서 검토</h3>
       {plan.logsInReview && (<>
       <p className="mt-3 font-semibold text-ink">다른 기기에서 지워진 것으로 보이는 기록 {removals.logs.length}개</p>
       {skipped && <p className="mt-1 text-ink-muted">{skippedText(skipped)}</p>}

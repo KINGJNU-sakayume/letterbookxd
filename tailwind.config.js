@@ -1,36 +1,31 @@
 import plugin from 'tailwindcss/plugin';
 
 // 색은 모두 src/styles/tokens.css 의 토큰에서 온다. bg-paper/90 같은 투명도 표기도 쓸 수 있게 color-mix로 감싼다.
-const token = (name) => `color-mix(in oklch, var(--color-${name}) calc(<alpha-value> * 100%), transparent)`;
+const token = (name) => `color-mix(in srgb, var(--color-${name}) calc(<alpha-value> * 100%), transparent)`;
 
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
-      screens: {
-        '3xl': '1920px',
-      },
       fontFamily: {
-        sans: ['var(--font-body)'],
-        // 예전 이름을 그대로 두어 제목에 쓰던 font-serif 가 표시용 글꼴을 가리킨다
-        serif: ['var(--font-display)'],
-        mono: ['var(--font-outlier)'],
+        sans: ['var(--font-sans)'],
       },
       colors: {
-        // 흰 종이: 페이지 바탕, 올린 면, 눌린 면
+        // 바탕, 보조 표면, 누르거나 고른 면
         paper: {
           DEFAULT: token('paper'),
           raised: token('paper'),
           sunken: token('paper-2'),
           deep: token('paper-3'),
         },
-        // 색이 없는 먹
+        // 글자
         ink: {
           DEFAULT: token('ink'),
+          hover: token('ink-hover'),
           soft: token('ink-2'),
           muted: token('muted'),
-          faint: token('faint'),
+          faint: token('muted'),
         },
         line: {
           DEFAULT: token('rule'),
@@ -43,14 +38,7 @@ export default {
           dark: token('error-ink'),
           soft: token('error-soft'),
         },
-        // 청록 하나: 읽는 중
-        reading: {
-          DEFAULT: token('accent'),
-          light: token('accent-soft'),
-          border: token('accent-edge'),
-          dark: token('accent-soft-ink'),
-        },
-        // 다 읽음은 먹으로
+        heart: token('heart'),
         completed: {
           DEFAULT: token('ink'),
           light: token('paper-3'),
@@ -58,12 +46,8 @@ export default {
           dark: token('ink'),
         },
         star: token('ink'),
-        entry: {
-          DEFAULT: token('ink'),
-        },
       },
       boxShadow: {
-        lift: 'var(--shadow-card)',
         pop: 'var(--shadow-pop)',
       },
       borderRadius: {

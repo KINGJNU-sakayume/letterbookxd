@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
-import { Page, PageHeader, SectionHeading } from '../components/layout/Page';
+import { Page, PageHeader } from '../components/layout/Page';
 import { BookCover } from '../components/ui/BookCover';
 import { Portrait } from '../components/ui/Portrait';
 import { ReadingMark } from '../components/ui/ReadingMark';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { Tabs } from '../components/ui/Tabs';
 import { CoverGridSkeleton, EmptyState, ErrorState } from '../components/ui/States';
-import { ReadingCard } from '../components/book/ReadingCard';
-import { Figure, Figures } from '../components/ui/Figure';
+import { PROGRESS_GRID, ReadingCard } from '../components/book/ReadingCard';
+import { ProgressDialog } from '../components/book/ProgressDialog';
 import { useCatalogStore, type CatalogAuthor, type CatalogSeries, type CatalogWork } from '../store/catalogStore';
 import { useLogStore } from '../store/logStore';
-import { useReadingItems, useWorkStatuses, type WorkStatus } from '../hooks/useLibrary';
+import { useReadingItems, useWorkStatuses, type ReadingItem, type WorkStatus } from '../hooks/useLibrary';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { matchesQuery } from '../lib/hangul';
 import { compareKo, splitGenre } from '../utils/format';
@@ -23,7 +23,7 @@ type StateFilter = ReadingState;
 
 const VIEW_LABEL: Record<View, string> = { works: '단행본', series: '시리즈', authors: '작가' };
 const EMPTY_LABEL: Record<View, string> = { works: '등록된 단행본이 없습니다', series: '등록된 시리즈가 없습니다', authors: '등록된 작가가 없습니다' };
-const STATE_LABEL: Record<StateFilter, string> = { reading: '읽는 중', completed: '완독', unread: '아직 안 읽음' };
+const STATE_LABEL: Record<StateFilter, string> = { reading: '읽는 중', completed: '완독', unread: '안 읽음' };
 const SORTS: Record<View, { value: string; label: string }[]> = {
   works: [
     { value: 'title', label: '제목순' },
@@ -37,13 +37,10 @@ const SORTS: Record<View, { value: string; label: string }[]> = {
     { value: 'count', label: '작품 많은 순' },
   ],
 };
-/**
- * 이어 읽기 원장은 한 줄만 보인다: 좁은 화면은 세 줄, sm은 2권, xl은 3권, 3xl은 4권.
- * 구간이 겹치지 않게 나눠 적어, 만들어지는 CSS의 순서와 상관없이 맞게 동작한다.
- */
-const READING_ROW =
-  'max-sm:[&:nth-child(n+4)]:hidden sm:max-xl:[&:nth-child(n+3)]:hidden xl:max-3xl:[&:nth-child(n+4)]:hidden 3xl:[&:nth-child(n+5)]:hidden';
-const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-10 sm:grid-cols-[repeat(auto-fill,minmax(148px,1fr))] sm:gap-x-6 2xl:grid-cols-[repeat(auto-fill,minmax(164px,1fr))] 2xl:gap-x-8';
+/** 이어 읽기는 한 줄만 보인다: 두 칸인 화면(sm)에서는 두 장, 그 밖에는 세 장. 나머지는 내 책장에 있다. */
+const READING_MAX = 3;
+const READING_ROW = 'sm:max-lg:[&:nth-child(n+3)]:hidden';
+const GRID = 'grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 xl:grid-cols-5';
 
 function countBy<T>(items: T[], keys: (item: T) => string[]) {
   const counts = new Map<string, number>();
@@ -59,6 +56,7 @@ export function SearchPage() {
   const setCompletionLogs = useLogStore((s) => s.setCompletionLogs);
   const [params, setParams] = useSearchParams();
   const [showAllTags, setShowAllTags] = useState(false);
+  const [progressItem, setProgressItem] = useState<ReadingItem | null>(null);
 
   useEffect(() => {
     void load();
@@ -173,60 +171,30 @@ export function SearchPage() {
 
   return (
     <Page>
-      <PageHeader
-        title="둘러보기"
-        description="서가에 있는 책을 둘러봅니다"
-        actions={
-          status === 'ready' && (
-            <Figures>
-              <Figure label="작품" value={works.length} unit="편" />
-              <Figure label="시리즈" value={series.length} unit="개" />
-              <Figure label="작가" value={authors.length} unit="명" />
-            </Figures>
-          )
-        }
-      />
+      <PageHeader title="둘러보기" count={status === 'ready' ? works.length : undefined} />
 
       {readingItems.length > 0 && (
-        <section className="mb-12 lg:mb-14" aria-labelledby="continue-reading">
-          <SectionHeading
-            id="continue-reading"
-            title="이어 읽기"
-            count={`${readingItems.length}권`}
-            action={
-              <Link to="/bookshelf?tab=reading" className="text-[13.5px] text-ink-muted transition-colors hover:text-ink">
-                내 책장에서 모두 보기
-              </Link>
-            }
-          />
-          {/*
-            좁은 화면은 옆으로 넘기는 줄, 그 밖에는 한 줄에 들어가는 만큼(2·3·4권)만 보여 준다.
-            읽는 책이 많아도 둘러보기의 본문인 표지 목록이 첫 화면 밖으로 밀리지 않게 하려는 것이고,
-            나머지는 '내 책장에서 모두 보기'로 간다.
-          */}
-          <ul className="-mt-5 grid sm:grid-cols-2 sm:gap-x-8 xl:grid-cols-3 3xl:grid-cols-4">
-            {readingItems.slice(0, 8).map((it) => (
-              <li key={it.log.id} className={`border-b border-line ${READING_ROW}`}>
-              <ReadingCard
-                workId={it.work?.id ?? null}
-                title={it.title}
-                author={it.author}
-                cover={it.edition?.cover_url || it.work?.cover || null}
-                publisher={it.publisher}
-                volume={it.volume}
-                currentPage={it.log.currentPage}
-                totalPages={it.edition?.page_count ?? null}
-              />
+        <section className="mb-8" aria-labelledby="continue-reading">
+          <div className="mb-3 flex items-baseline justify-between gap-4">
+            <h2 id="continue-reading" className="text-[14px] font-medium text-ink-soft">이어 읽기</h2>
+            <Link to="/bookshelf?tab=reading" className="link-quiet text-[13px] text-ink-muted">
+              모두 보기 <span className="tnum">{readingItems.length}</span>
+            </Link>
+          </div>
+          <ul className={PROGRESS_GRID}>
+            {readingItems.slice(0, READING_MAX).map((it) => (
+              <li key={it.log.id} className={READING_ROW}>
+                <ReadingCard item={it} onEdit={setProgressItem} />
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[224px_minmax(0,1fr)] 2xl:gap-16">
+      <div className="border-line lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:border-t">
         {/* 넓은 화면: 왼쪽 필터 */}
-        <aside className="hidden lg:block" aria-label="목록 필터">
-          <div className="hide-scrollbar sticky top-24 max-h-[calc(100vh-7rem)] space-y-8 overflow-y-auto pb-8">
+        <aside className="hidden border-r border-line lg:block" aria-label="목록 필터">
+          <div className="hide-scrollbar sticky top-14 max-h-[calc(100vh-3.5rem)] divide-y divide-line overflow-y-auto pb-8 pr-5 pt-1">
             <FilterGroup title="보기">
               {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
                 <FilterOption key={v} active={view === v} count={loading ? undefined : viewCounts[v]} onClick={() => switchView(v)}>
@@ -236,7 +204,7 @@ export function SearchPage() {
             </FilterGroup>
 
             {stateFacets.length > 0 && (
-              <FilterGroup title="내 읽기 상태">
+              <FilterGroup title="상태">
                 <FilterOption active={!stateFilter} onClick={() => update({ state: null })}>
                   전체
                 </FilterOption>
@@ -261,7 +229,7 @@ export function SearchPage() {
                   </FilterOption>
                 ))}
                 {tagFacets.length > 12 && (
-                  <button type="button" onClick={() => setShowAllTags((v) => !v)} className="mt-1 text-[13px] text-ink-muted underline decoration-line-strong underline-offset-4 hover:text-ink">
+                  <button type="button" onClick={() => setShowAllTags((v) => !v)} className="link-quiet mt-1 px-2.5 py-1 text-[13px] text-ink-muted">
                     {showAllTags ? '접기' : `${tagFacets.length - 12}개 더 보기`}
                   </button>
                 )}
@@ -280,7 +248,7 @@ export function SearchPage() {
           </div>
         </aside>
 
-        <section aria-label={`${VIEW_LABEL[view]} 목록`} className="min-w-0">
+        <section aria-label={`${VIEW_LABEL[view]} 목록`} className="min-w-0 lg:pl-6 lg:pt-6">
           {/* 좁은 화면: 탭과 가로 스크롤 칩 */}
           <div className="lg:hidden">
             <Tabs
@@ -306,8 +274,8 @@ export function SearchPage() {
             )}
           </div>
 
-          <div className="mb-7 mt-5 flex flex-wrap items-center gap-3 lg:mt-0">
-            <div className="flex h-10 min-w-0 flex-1 items-center gap-2 field-shell sm:max-w-sm">
+          <div className="mb-5 mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 lg:mt-0">
+            <div className="field-shell flex h-9 min-w-0 flex-1 items-center gap-2 border-line sm:max-w-sm coarse:h-11">
               <Search size={15} className="shrink-0 text-ink-faint" aria-hidden />
               <input
                 type="search"
@@ -315,7 +283,7 @@ export function SearchPage() {
                 onChange={(e) => update({ q: e.target.value || null })}
                 placeholder={view === 'authors' ? '작가 이름으로 좁히기' : '제목, 작가로 좁히기'}
                 aria-label="목록 안에서 찾기"
-                className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
+                className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] coarse:text-[16px] outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
               />
               {query && (
                 <button type="button" onClick={() => update({ q: null })} className="rounded p-0.5 text-ink-faint hover:text-ink" aria-label="지우기">
@@ -324,10 +292,10 @@ export function SearchPage() {
               )}
             </div>
             <p className="tnum text-[13.5px] text-ink-muted" aria-live="polite">
-              {loading ? '불러오는 중' : `${resultCount}${view === 'authors' ? '명' : view === 'series' ? '개' : '권'}`}
+              {loading ? '불러오는 중' : hasFilters ? `${resultCount}${view === 'authors' ? '명' : view === 'series' ? '개' : '권'}` : ''}
             </p>
             {hasFilters && (
-              <button type="button" onClick={() => update({ tag: null, list: null, state: null, q: null })} className="text-[13.5px] text-ink-muted underline decoration-line-strong underline-offset-4 hover:text-ink">
+              <button type="button" onClick={() => update({ tag: null, list: null, state: null, q: null })} className="text-[13px] text-ink-muted underline decoration-line-strong underline-offset-4 hover:text-ink">
                 필터 지우기
               </button>
             )}
@@ -336,7 +304,7 @@ export function SearchPage() {
                 value={sort}
                 onChange={(e) => update({ sort: e.target.value === SORTS[view][0].value ? null : e.target.value })}
                 aria-label="정렬"
-                className="field-select ml-auto h-10 w-auto py-0 text-[14px]"
+                className="field-select field-inline ml-auto"
               >
                 {SORTS[view].map((s) => (
                   <option key={s.value} value={s.value}>
@@ -348,7 +316,7 @@ export function SearchPage() {
           </div>
 
           {(tag || list || stateFilter) && (
-            <div className="-mt-3 mb-7 flex flex-wrap gap-2">
+            <div className="-mt-1 mb-5 flex flex-wrap gap-2">
               {stateFilter && <ActiveFilter label={STATE_LABEL[stateFilter]} onClear={() => update({ state: null })} />}
               {tag && <ActiveFilter label={tag} onClear={() => update({ tag: null })} />}
               {list && <ActiveFilter label={list} onClear={() => update({ list: null })} />}
@@ -358,7 +326,7 @@ export function SearchPage() {
           {status === 'error' ? (
             <ErrorState description={error} onRetry={() => void reload()} />
           ) : loading ? (
-            <CoverGridSkeleton className={GRID} count={18} />
+            <CoverGridSkeleton className={GRID} count={15} />
           ) : resultCount === 0 ? (
             <EmptyState
               title={hasFilters ? '조건에 맞는 항목이 없습니다' : EMPTY_LABEL[view]}
@@ -388,7 +356,7 @@ export function SearchPage() {
               ))}
             </ul>
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-9 sm:grid-cols-[repeat(auto-fill,minmax(152px,1fr))] sm:gap-x-6 2xl:gap-x-8">
+            <ul className={GRID}>
               {filteredAuthors.map((a) => (
                 <li key={a.id}>
                   <AuthorTile author={a} read={readByAuthor.get(a.name) ?? 0} />
@@ -398,32 +366,26 @@ export function SearchPage() {
           )}
         </section>
       </div>
+
+      <ProgressDialog item={progressItem} onClose={() => setProgressItem(null)} />
     </Page>
   );
 }
 
 function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div>
-      <h2 className="mb-2.5 text-[12.5px] font-semibold text-ink-muted">{title}</h2>
-      <div className="flex flex-col items-start">{children}</div>
+    <div className="py-5">
+      <h2 className="mb-2 text-[12.5px] font-normal tracking-normal text-ink-muted">{title}</h2>
+      <div className="space-y-0.5">{children}</div>
     </div>
   );
 }
 
 function FilterOption({ active, count, onClick, children }: { active: boolean; count?: number; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`group relative flex w-full items-baseline justify-between gap-3 py-[5px] pl-3 text-left text-[14.5px] transition-colors ${
-        active ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'
-      }`}
-    >
-      <span aria-hidden className={`absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full ${active ? 'bg-reading' : 'bg-transparent group-hover:bg-line-strong'}`} />
+    <button type="button" aria-pressed={active} onClick={onClick} className="side-item">
       <span className="min-w-0 truncate">{children}</span>
-      {count !== undefined && <span className="tnum shrink-0 text-[12.5px] font-normal text-ink-faint">{count}</span>}
+      {count !== undefined && <span className={`tnum shrink-0 text-[12px] font-normal ${active ? 'text-ink-soft' : 'text-ink-faint'}`}>{count}</span>}
     </button>
   );
 }
@@ -434,8 +396,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13.5px] transition-colors coarse:h-10 coarse:px-4 coarse:text-[14px] ${
-        active ? 'border-ink bg-ink text-paper-raised' : 'border-line bg-paper-raised text-ink-soft hover:border-line-strong'
+      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control border px-3 text-[13px] transition-colors coarse:h-11 ${
+        active ? 'border-line-strong bg-paper-deep font-medium text-ink' : 'border-line bg-paper text-ink-soft hover:border-line-strong'
       }`}
     >
       {children}
@@ -448,7 +410,7 @@ function ActiveFilter({ label, onClear }: { label: string; onClear: () => void }
     <button
       type="button"
       onClick={onClear}
-      className="inline-flex h-7 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-semibold text-paper transition-colors hover:bg-ink-soft coarse:h-10 coarse:px-3.5 coarse:text-[14px]"
+      className="inline-flex h-7 items-center gap-1.5 rounded-control bg-paper-deep px-2.5 text-[13px] text-ink transition-colors hover:bg-line coarse:h-11 coarse:px-3.5"
       aria-label={`${label} 필터 해제`}
     >
       {label}
@@ -460,19 +422,17 @@ function ActiveFilter({ label, onClear }: { label: string; onClear: () => void }
 function WorkTile({ work, status }: { work: CatalogWork; status?: WorkStatus }) {
   return (
     <Link to={`/book/${work.id}`} className="tile group">
-      <BookCover src={work.cover} alt={work.title} title={work.title} author={work.author} className="lift w-full" />
-      <div className="mt-3">
-        <p className="line-clamp-2 text-[14.5px] font-semibold leading-snug text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline">
-          {work.title}
-        </p>
-        <p className="mt-0.5 truncate text-[13px] text-ink-muted">
-          {work.author}
-          {work.published_year ? <span className="tnum ml-2">{work.published_year}</span> : null}
-        </p>
+      <BookCover src={work.cover} alt={work.title} title={work.title} author={work.author} className="w-full" />
+      <p className="tile-title mt-2.5 line-clamp-2">{work.title}</p>
+      <p className="tile-meta flex items-center gap-1">
+        <span className="truncate">{work.author}</span>
         {status && status.state !== 'unread' && (
-          <ReadingMark className="mt-1.5" state={status.state} percent={status.percent} rating={status.rating} liked={status.liked} />
+          <>
+            <span aria-hidden>·</span>
+            <ReadingMark state={status.state} percent={status.percent} rating={status.rating} liked={status.liked} />
+          </>
         )}
-      </div>
+      </p>
     </Link>
   );
 }
@@ -481,28 +441,14 @@ function SeriesTile({ series, done }: { series: CatalogSeries; done: number | nu
   const total = series.workIds.length;
   return (
     <Link to={`/series/${series.id}`} className="tile group">
-      <div className="relative">
-        {/* 여러 권이 겹친 느낌의 뒷장 */}
-        <span aria-hidden className="absolute inset-0 translate-x-[6px] translate-y-[-6px] rounded-[3px] bg-paper-deep ring-1 ring-inset ring-line" />
-        <span aria-hidden className="absolute inset-0 translate-x-[3px] translate-y-[-3px] rounded-[3px] bg-line ring-1 ring-inset ring-line" />
-        <BookCover src={series.cover} alt={series.title} title={series.title} author={series.author} className="lift relative w-full" />
-      </div>
-      <div className="mt-3">
-        <p className="line-clamp-2 text-[14.5px] font-semibold leading-snug text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline">
-          {series.title}
-        </p>
-        <p className="mt-0.5 truncate text-[13px] text-ink-muted">
-          {series.author}<span className="tnum ml-2">{total}부작</span>
-        </p>
-        {done !== null && done > 0 && total > 0 && (
-          <div className="mt-2 flex items-center gap-2">
-            <ProgressBar value={(done / total) * 100} tone="completed" className="flex-1" label={`${series.title} 완독 비율`} />
-            <span className="tnum text-[12px] font-semibold text-ink">
-              {done}/{total}
-            </span>
-          </div>
-        )}
-      </div>
+      <BookCover src={series.cover} alt={series.title} title={series.title} author={series.author} className="w-full" />
+      <p className="tile-title mt-2.5 line-clamp-2">{series.title}</p>
+      <p className="tile-meta">
+        {series.author} · <span className="tnum">{done ? `${done}/${total} 완독` : `${total}부작`}</span>
+      </p>
+      {done !== null && done > 0 && total > 0 && (
+        <ProgressBar value={(done / total) * 100} tone="completed" className="mt-2" label={`${series.title} 완독 비율`} />
+      )}
     </Link>
   );
 }
@@ -510,17 +456,10 @@ function SeriesTile({ series, done }: { series: CatalogSeries; done: number | nu
 function AuthorTile({ author, read }: { author: CatalogAuthor; read: number | null }) {
   return (
     <Link to={`/author/${encodeURIComponent(author.name)}`} className="tile group">
-      <Portrait
-        src={author.photo_url}
-        name={author.name}
-        className="aspect-[3/4] w-full ring-1 ring-inset ring-line transition-transform duration-200 group-hover:-translate-y-1 group-focus-visible:-translate-y-1"
-      />
-      <p className="mt-3 line-clamp-1 font-serif text-[16px] font-bold text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline">
-        {author.name}
-      </p>
-      <p className="mt-0.5 truncate text-[13px] text-ink-muted">
-        {[author.country, `작품 ${author.workCount}편`].filter(Boolean).join(', ')}
-        {read ? <span className="ml-2 font-semibold text-ink">{read}편 완독</span> : null}
+      <Portrait src={author.photo_url} name={author.name} className="aspect-[2/3] w-full border border-line" />
+      <p className="tile-title mt-2.5 line-clamp-1">{author.name}</p>
+      <p className="tile-meta tnum">
+        {[author.country, read ? `${read}/${author.workCount}편 완독` : `작품 ${author.workCount}편`].filter(Boolean).join(' · ')}
       </p>
     </Link>
   );

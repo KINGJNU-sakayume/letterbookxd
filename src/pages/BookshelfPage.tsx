@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart } from 'lucide-react';
 import { Page, PageHeader, SectionHeading } from '../components/layout/Page';
 import { BookCover } from '../components/ui/BookCover';
-import { StarRating } from '../components/ui/StarRating';
-import { ProgressBar } from '../components/ui/ProgressBar';
+import { LikedHeart, RatingText } from '../components/ui/ReadingMark';
 import { Tabs } from '../components/ui/Tabs';
 import { EmptyState, ErrorState, PageLoader } from '../components/ui/States';
-import { ReadingCard } from '../components/book/ReadingCard';
-import { Figure, Figures } from '../components/ui/Figure';
+import { PROGRESS_GRID, ProgressCard, ReadingCard } from '../components/book/ReadingCard';
 import { ProgressDialog } from '../components/book/ProgressDialog';
 import { useLogStore } from '../store/logStore';
 import { useCatalogStore, type CatalogSeries, type CatalogWork } from '../store/catalogStore';
@@ -46,11 +43,10 @@ interface SeriesProgress {
   series: CatalogSeries;
   done: number;
   total: number;
-  covers: (string | null)[];
   next: CatalogWork | null;
 }
 
-const COVER_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-5 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(132px,1fr))] sm:gap-x-6 2xl:grid-cols-[repeat(auto-fill,minmax(144px,1fr))]';
+const COVER_GRID = 'grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-4 lg:grid-cols-6 lg:gap-x-5';
 
 export function BookshelfPage() {
   useDocumentTitle('내 책장');
@@ -100,7 +96,6 @@ export function BookshelfPage() {
           series: s,
           done,
           total: members.length,
-          covers: members.slice(0, 4).map((w) => w.cover),
           next: members.find((w) => !doneIds.has(w.id)) ?? null,
         };
       })
@@ -145,13 +140,7 @@ export function BookshelfPage() {
     <Page>
       <PageHeader
         title="내 책장"
-        actions={
-          <Figures>
-            <Figure label="완독" value={completions.length} unit="권" />
-            <Figure label={`${thisYear}년 완독`} value={thisYearCount} unit="권" />
-            <Figure label="읽는 중" value={readingItems.length} unit="권" />
-          </Figures>
-        }
+        count={`완독 ${completions.length} · ${thisYear}년 ${thisYearCount} · 읽는 중 ${readingItems.length}`}
       />
 
       <LifeHubPanel />
@@ -161,7 +150,7 @@ export function BookshelfPage() {
       ) : nothingAtAll ? (
         <EmptyState
           title="아직 기록한 책이 없습니다"
-          description="둘러보기에서 책을 골라 권마다 ‘읽는 중’이나 ‘완독’으로 표시하면 이곳에 꽂힙니다."
+          description="둘러보기에서 책을 골라 권마다 ‘읽는 중’이나 ‘완독’으로 표시하면 이곳에 모입니다."
           action={
             <Link to="/" className="btn btn-primary">
               둘러보기
@@ -172,7 +161,7 @@ export function BookshelfPage() {
         <>
           <Tabs
               label="책장 보기"
-              className="mb-8 lg:mb-10"
+              className="mb-7"
               value={tab}
               onChange={(t) => update({ tab: t === 'all' ? null : t })}
               items={[
@@ -184,29 +173,14 @@ export function BookshelfPage() {
             />
 
           {showReading && (readingItems.length > 0 || tab === 'reading') && (
-            <Shelf title="읽는 중" count={`${readingItems.length}권`}>
+            <Shelf title="읽는 중" count={readingItems.length}>
               {readingItems.length === 0 ? (
-                <p className="text-[14.5px] text-ink-muted">지금 읽는 책이 없습니다.</p>
+                <p className="text-[14px] text-ink-muted">지금 읽는 책이 없습니다.</p>
               ) : (
-                <ul className="-mt-5 grid md:grid-cols-2 md:gap-x-8 2xl:grid-cols-3">
+                <ul className={PROGRESS_GRID}>
                   {readingItems.map((it) => (
-                    <li key={it.log.id} className="border-b border-line">
-                    <ReadingCard
-                      key={it.log.id}
-                      workId={it.work?.id ?? null}
-                      title={it.title}
-                      author={it.author}
-                      cover={it.edition?.cover_url || it.work?.cover || null}
-                      publisher={it.publisher}
-                      volume={it.volume}
-                      currentPage={it.log.currentPage}
-                      totalPages={it.edition?.page_count ?? null}
-                      action={
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setProgressItem(it)}>
-                          쪽수 적기
-                        </button>
-                      }
-                    />
+                    <li key={it.log.id}>
+                      <ReadingCard item={it} onEdit={setProgressItem} />
                     </li>
                   ))}
                 </ul>
@@ -215,14 +189,23 @@ export function BookshelfPage() {
           )}
 
           {showSeries && (incompleteSeries.length > 0 || tab === 'incomplete_series') && (
-            <Shelf title="이어 읽을 시리즈" count={`${incompleteSeries.length}개`}>
+            <Shelf title="이어 읽을 시리즈" count={incompleteSeries.length}>
               {incompleteSeries.length === 0 ? (
-                <p className="text-[14.5px] text-ink-muted">중간까지 읽은 시리즈가 없습니다.</p>
+                <p className="text-[14px] text-ink-muted">중간까지 읽은 시리즈가 없습니다.</p>
               ) : (
-                <ul className="-mt-5 grid md:grid-cols-2 md:gap-x-8 2xl:grid-cols-3">
-                  {incompleteSeries.map((p) => (
-                    <li key={p.series.id} className="border-b border-line">
-                      <SeriesCard progress={p} />
+                <ul className={PROGRESS_GRID}>
+                  {incompleteSeries.map(({ series: s, done, total, next }) => (
+                    <li key={s.id}>
+                      <ProgressCard
+                        to={`/series/${s.id}`}
+                        title={s.title}
+                        subtitle={s.author}
+                        cover={s.cover}
+                        percent={(done / total) * 100}
+                        percentLabel={`${s.title} 완독 비율`}
+                        footer={next ? `다음 차례: ${next.title}` : ''}
+                        action={<span className="tnum text-ink-muted"><span className="font-medium text-ink">{done}</span> / {total}</span>}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -233,7 +216,7 @@ export function BookshelfPage() {
           {showCompleted && (completions.length > 0 || tab === 'completed') && (
             <Shelf
               title="완독"
-              count={`${completions.length}권`}
+              count={completions.length}
               action={
                 // 정렬은 완독 칸에만 적용되므로 그 제목 옆에 둔다
                 completions.length > 1 && (
@@ -241,7 +224,7 @@ export function BookshelfPage() {
                     value={sort}
                     onChange={(e) => update({ sort: e.target.value === 'recent' ? null : e.target.value })}
                     aria-label="완독 정렬"
-                    className="field-select h-9 w-auto py-0 text-[13.5px] coarse:h-10"
+                    className="field-select field-inline"
                   >
                     {(Object.keys(SORT_LABEL) as SortOption[]).map((s) => (
                       <option key={s} value={s}>
@@ -253,15 +236,14 @@ export function BookshelfPage() {
               }
             >
               {completions.length === 0 ? (
-                <p className="text-[14.5px] text-ink-muted">아직 완독한 책이 없습니다.</p>
+                <p className="text-[14px] text-ink-muted">아직 완독한 책이 없습니다.</p>
               ) : (
                 <div className="space-y-10">
                   {groups.map((g) => (
                     <div key={g.key}>
                       {g.label && (
-                        <h3 className="mb-4 flex items-baseline gap-2 font-serif text-[18px] font-bold tracking-[-0.03em] text-ink">
-                          {g.label}
-                          <span className="tnum font-sans text-[13px] font-normal tracking-normal text-ink-muted">{g.items.length}권</span>
+                        <h3 className="mb-3 text-[13px] font-normal tracking-normal text-ink-muted">
+                          {g.label} <span className="tnum">{g.items.length}권</span>
                         </h3>
                       )}
                       <ul className={COVER_GRID}>
@@ -285,10 +267,10 @@ export function BookshelfPage() {
   );
 }
 
-function Shelf({ title, count, action, children }: { title: string; count: string; action?: ReactNode; children: ReactNode }) {
+function Shelf({ title, count, action, children }: { title: string; count: number; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mb-14">
-      <SectionHeading title={title} count={count} action={action || undefined} />
+    <section className="mb-9">
+      <SectionHeading plain title={title} count={count} action={action || undefined} />
       {children}
     </section>
   );
@@ -297,47 +279,16 @@ function Shelf({ title, count, action, children }: { title: string; count: strin
 function CompletedTile({ item }: { item: Completion }) {
   const body = (
     <>
-      <BookCover src={item.cover} alt={item.title} title={item.title} author={item.author} className="lift w-full" />
-      <p className="mt-2.5 line-clamp-1 text-[14px] font-semibold text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline">
-        {item.title}
+      <BookCover src={item.cover} alt={item.title} title={item.title} author={item.author} className="w-full" />
+      <p className="tile-title mt-2.5 line-clamp-1">{item.title}</p>
+      <p className="tile-meta">{item.publisher}</p>
+      <p className="tile-meta flex items-center gap-1.5">
+        <span className="tnum">{formatDate(item.createdAt)}</span>
+        {item.rating ? <RatingText rating={item.rating} /> : null}
+        {item.liked && <LikedHeart />}
       </p>
-      <p className="mt-0.5 truncate text-[12.5px] text-ink-muted">
-        {item.publisher}
-        <span className="tnum ml-2">{formatDate(item.createdAt)}</span>
-      </p>
-      {(item.rating || item.liked) && (
-        <div className="mt-1 flex items-center gap-1.5">
-          <StarRating rating={item.rating} size="xs" readonly showEmpty={false} />
-          {item.liked && <Heart size={11} className="fill-ink text-ink" aria-label="인생책" />}
-        </div>
-      )}
     </>
   );
   // 카탈로그에 없는 책은 갈 화면이 없으므로 링크 없이 보인다
   return item.work ? <Link to={`/book/${item.workId}`} className="tile group">{body}</Link> : <div className="tile">{body}</div>;
-}
-
-function SeriesCard({ progress }: { progress: SeriesProgress }) {
-  const { series, done, total, covers, next } = progress;
-  return (
-    <Link to={`/series/${series.id}`} className="group grid grid-cols-[76px_minmax(0,1fr)_auto] items-center gap-x-4 py-4">
-      <div className="relative h-[66px] w-[76px]" aria-hidden>
-        {covers.slice(0, 3).map((src, i) => (
-          <div key={i} className="absolute top-0 w-[44px]" style={{ left: i * 16, zIndex: 3 - i }}>
-            <BookCover src={src} alt="" title={series.title} className="w-full" />
-          </div>
-        ))}
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-[16px] font-semibold text-ink decoration-line-strong underline-offset-4 group-hover:underline">{series.title}</p>
-        <p className="truncate text-[13px] text-ink-muted">{series.author}</p>
-        <ProgressBar value={(done / total) * 100} tone="completed" className="mt-2.5 max-w-[22rem]" label={`${series.title} 완독 비율`} />
-        {next && <p className="mt-1.5 truncate text-[12.5px] text-ink-muted">다음 차례: {next.title}</p>}
-      </div>
-      <p className="tnum self-start font-serif text-[22px] font-bold leading-none tracking-[-0.03em] text-ink">
-        {done}
-        <span className="font-sans text-[13px] font-semibold tracking-normal text-ink-muted">/{total}</span>
-      </p>
-    </Link>
-  );
 }

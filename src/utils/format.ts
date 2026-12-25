@@ -1,5 +1,3 @@
-export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);

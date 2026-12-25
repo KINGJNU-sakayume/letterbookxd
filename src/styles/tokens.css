@@ -1,23 +1,55 @@
-/* Hallmark · scaffold for src/index.css · theme: Ink · redesign: restyle · shape: app screen */
-/* Hallmark · waive 22 · ink and greys at zero chroma · this restyle keeps the theme ink hueless on every screen so teal stays the only colour */
+/* 색·글꼴·모서리·움직임. 화면의 색은 모두 여기서 온다. */
 :root {
   color-scheme: light;
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
-  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: oklch(99.5% 0.003 100); --color-paper-2: oklch(97% 0.004 100); --color-paper-3: oklch(94% 0.006 100);
-  --color-ink: oklch(16% 0 0); --color-ink-2: oklch(28% 0 0); --color-muted: oklch(44% 0 0);
-  --color-rule: oklch(89% 0.004 100); --color-rule-2: oklch(93.5% 0.003 100);
-  --color-accent: oklch(50% 0.095 188); --color-accent-ink: oklch(99.5% 0.003 100); --color-accent-soft: oklch(93% 0.05 190); --color-accent-soft-ink: oklch(27% 0.045 190);
-  --color-focus: oklch(50% 0.095 188);
-  --font-display: "Epilogue", "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
-  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
-  --radius-card: 12px; --radius-pill: 999px; --rule-hair: 1px;
-  --shadow-card: 0 20px 40px oklch(20% 0 0 / 0.16);
-  --tracking-display: -0.04em; --display-weight: 700;
+
+  /* 바탕: 순백, 보조 표면, 누르거나 고른 면 */
+  --color-paper: #ffffff;
+  --color-paper-2: #f7f7f8;
+  --color-paper-3: #f1f1f3;
+
+  /* 글자: 기본, 보조, 흐림 */
+  --color-ink: #18181b;
+  --color-ink-hover: #2f2f34;
+  --color-ink-2: #52525b;
+  --color-muted: #71717a;
+
+  /* 선: 머리카락 선, 더 옅은 선, 강조 */
+  --color-rule: #e6e6e8;
+  --color-rule-2: #eeeef0;
+  --color-rule-strong: #d4d4d8;
+  --color-star-empty: #a1a1aa;
+
+  /* 색이 있는 곳: 오류·지우기, 인생책 하트, 연결됨 */
+  --color-error: #c2352b;
+  --color-error-ink: #9a241c;
+  --color-error-soft: #fdf3f2;
+  --color-heart: #d64545;
+  --color-success: #3f8f63;
+
+  --color-focus: #18181b;
+
+  /* 진행 막대, 표지 폴백, 지도의 회색 단계 */
+  --color-progress: #71717a;
+  --color-cover: #f4f4f5;
+  --color-map-empty: #ececef;
+  --color-map-1: #cdcdd2;
+  --color-map-2: #a6a6ae;
+  --color-map-3: #7c7c85;
+  --color-map-4: #52525b;
+  --color-map-5: #18181b;
+
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-cover: 4px;
+
+  /* 떠 있는 면(대화상자, 검색, 말풍선)에만 쓴다 */
+  --shadow-pop: 0 8px 28px rgb(24 24 27 / 0.12);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
 }

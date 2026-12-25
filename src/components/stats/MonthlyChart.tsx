@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 interface MonthlyChartProps {
   data: { month: string; count: number }[];
   unit?: string;
@@ -11,83 +9,45 @@ function niceTicks(max: number): number[] {
   return Array.from({ length: top / step + 1 }, (_, i) => i * step);
 }
 
-/** 한 계열 세로 막대. 가장 높은 달에만 값을 적고 나머지는 마우스·키보드로 읽는다. */
+/** 달마다 막대 하나. 값은 막대 위에 늘 적는다. */
 export function MonthlyChart({ data, unit = '권' }: MonthlyChartProps) {
-  const [active, setActive] = useState<number | null>(null);
   const max = Math.max(...data.map((d) => d.count), 0);
   const ticks = niceTicks(Math.max(max, 1));
   const top = ticks[ticks.length - 1];
+  const at = (n: number) => `${(n / top) * 100}%`;
 
   return (
-    <div className="flex">
-      {/* y축 */}
-      <div className="relative mr-2 h-[220px] w-6 shrink-0" aria-hidden>
+    <div className="flex pt-5">
+      <div className="relative mr-2 h-[180px] w-5 shrink-0" aria-hidden>
         {ticks.map((t) => (
-          <span key={t} className="tnum absolute right-0 translate-y-1/2 text-[11.5px] text-ink-faint" style={{ bottom: `${(t / top) * 100}%` }}>
+          <span key={t} className="tnum absolute right-0 translate-y-1/2 text-[11.5px] text-ink-faint" style={{ bottom: at(t) }}>
             {t}
           </span>
         ))}
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="relative h-[220px]" onMouseLeave={() => setActive(null)}>
+      <div className="relative min-w-0 flex-1">
+        <div className="absolute inset-x-0 top-0 h-[180px]" aria-hidden>
           {ticks.map((t) => (
-            <div
-              key={t}
-              aria-hidden
-              className={`absolute inset-x-0 border-t ${t === 0 ? 'border-line-strong' : 'border-line-soft'}`}
-              style={{ bottom: `${(t / top) * 100}%` }}
-            />
+            <div key={t} className={`absolute inset-x-0 border-t ${t === 0 ? 'border-line-strong' : 'border-line-soft'}`} style={{ bottom: at(t) }} />
           ))}
-          <div className="absolute inset-0 flex">
-            {data.map((d, i) => {
-              const h = (d.count / top) * 100;
-              const isMax = d.count === max && max > 0;
-              const on = active === i;
-              return (
-                <button
-                  key={d.month}
-                  type="button"
-                  aria-label={`${d.month} ${d.count}${unit}`}
-                  onMouseEnter={() => setActive(i)}
-                  onFocus={() => setActive(i)}
-                  onBlur={() => setActive(null)}
-                  className="group relative flex h-full flex-1 items-end justify-center outline-none"
-                >
-                  <span
-                    className={`relative block w-[min(24px,56%)] rounded-t-[4px] transition-colors ${on ? 'bg-reading' : 'bg-completed'}`}
-                    style={{ height: `${h}%` }}
-                  >
-                    {isMax && !on && (
-                      <span className="tnum absolute -top-5 left-1/2 -translate-x-1/2 text-[12px] font-semibold text-ink">{d.count}</span>
-                    )}
+        </div>
+        <ol className="relative flex">
+          {data.map((d) => (
+            <li key={d.month} className="flex-1" aria-label={`${d.month} ${d.count}${unit}`}>
+              <div className="relative h-[180px]" aria-hidden>
+                {d.count > 0 && (
+                  <span className="absolute bottom-0 left-1/2 block w-[min(18px,56%)] -translate-x-1/2 rounded-t-[2px] bg-ink" style={{ height: at(d.count) }}>
+                    <span className="tnum absolute -top-5 left-1/2 -translate-x-1/2 text-[12px] text-ink">{d.count}</span>
                   </span>
-                  {on && (
-                    <span
-                      className="pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-control bg-ink px-2.5 py-1.5 text-left shadow-lift"
-                      style={{ bottom: `calc(${h}% + 8px)` }}
-                    >
-                      <span className="tnum block text-[14px] font-semibold leading-tight text-paper-raised">
-                        {d.count}
-                        {unit}
-                      </span>
-                      <span className="block text-[11.5px] leading-tight text-paper-deep">{d.month}</span>
-                    </span>
-                  )}
-                  <span aria-hidden className="absolute inset-0 rounded-sm group-focus-visible:ring-2 group-focus-visible:ring-reading" />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        {/* x축 */}
-        <div className="mt-2 flex" aria-hidden>
-          {data.map((d, i) => (
-            <span key={d.month} className={`flex-1 text-center text-[11.5px] ${active === i ? 'font-semibold text-ink' : 'text-ink-muted'}`}>
-              {d.month.replace('월', '')}
-              <span className="hidden sm:inline">월</span>
-            </span>
+                )}
+              </div>
+              <span className="mt-2 block text-center text-[11.5px] text-ink-muted" aria-hidden>
+                {d.month.replace('월', '')}
+                <span className="hidden sm:inline">월</span>
+              </span>
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
     </div>
   );

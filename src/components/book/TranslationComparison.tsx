@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { SectionHeading } from '../layout/Page';
 import type { Translation } from '../../types';
 import { josa } from '../../lib/hangul';
 import { diffAgainst } from '../../utils/translationDiff';
@@ -52,26 +53,20 @@ export function TranslationComparison({ translations, highlightKey, readKeys = [
   }
 
   return (
-    <section aria-labelledby={`${uid}-heading`} className="panel overflow-hidden">
-      <div className="flex items-baseline justify-between gap-3 border-b border-line-soft px-5 py-4">
-        <h2 id={`${uid}-heading`} className="font-serif text-[19px] font-bold text-ink">
-          번역 비교
-        </h2>
-        <span className="text-[12.5px] text-ink-muted">첫 문단, {translations.length}종</span>
-      </div>
+    <section aria-labelledby={`${uid}-heading`}>
+      <SectionHeading plain id={`${uid}-heading`} title="번역 비교" count={`첫 문단 ${translations.length}종`} />
 
-      <div className="space-y-3 bg-paper px-5 pb-5 pt-4">
+      <div className="panel overflow-hidden">
         {!single && (
           <div
             ref={listRef}
             role="tablist"
             aria-label="번역 고르기"
             onKeyDown={onKeyDown}
-            className="flex flex-wrap gap-1.5"
+            className="hide-scrollbar flex gap-5 overflow-x-auto border-b border-line bg-paper-sunken px-5"
           >
             {translations.map((t) => {
               const selected = t === current;
-              const read = readKeys.includes(t.key);
               return (
                 <button
                   key={t.key}
@@ -83,23 +78,13 @@ export function TranslationComparison({ translations, highlightKey, readKeys = [
                   tabIndex={selected ? 0 : -1}
                   data-key={t.key}
                   onClick={() => choose(t.key)}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 text-[13.5px] font-semibold transition-colors coarse:min-h-11 ${
-                    selected ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-soft hover:border-line-strong hover:text-ink'
+                  className={`relative flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] transition-colors focus-visible:outline-offset-[-2px] ${
+                    selected ? 'font-semibold text-ink' : 'text-ink-soft hover:text-ink'
                   }`}
                 >
-                  {t === base && (
-                    <span
-                      aria-hidden
-                      className={`h-[7px] w-[7px] shrink-0 rounded-full ${selected ? 'bg-reading-light' : 'bg-reading'}`}
-                    />
-                  )}
                   {shortLabel(t.label)}
-                  {read && (
-                    <span className={`inline-flex items-center gap-0.5 text-[11.5px] ${selected ? 'opacity-90' : 'text-ink-muted'}`}>
-                      <Check size={13} strokeWidth={2.6} aria-hidden />
-                      읽음
-                    </span>
-                  )}
+                  {readKeys.includes(t.key) && <Check size={13} strokeWidth={2.4} aria-label="읽음" />}
+                  <span aria-hidden className={`absolute inset-x-0 bottom-0 h-[1.5px] ${selected ? 'bg-ink' : 'bg-transparent'}`} />
                 </button>
               );
             })}
@@ -110,42 +95,35 @@ export function TranslationComparison({ translations, highlightKey, readKeys = [
           role={single ? undefined : 'tabpanel'}
           id={`${uid}-panel`}
           aria-labelledby={single ? undefined : `${uid}-tab-${current.key}`}
-          className="space-y-3"
+          className="px-5 py-4"
         >
-          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-muted">
-            <b className="text-[14px] font-semibold text-ink">{current.label}</b>
-            {readKeys.includes(current.key) && (
-              <span className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold">
-                <Check size={13} strokeWidth={2.6} aria-hidden />
-                내가 읽은 판본
-              </span>
-            )}
-            {isBase && base && !single && (
-              <span className="rounded-full bg-reading-light px-2 py-px text-[11.5px] font-semibold text-reading-dark">기준 · 보고 있는 판본</span>
-            )}
-            {!isBase && base && (
-              <>
-                {showDiff && (
-                  <span className="tnum">
-                    {josa(shortLabel(base.label), '과', '와')} 다른 어절 <b className="text-ink">{diff.changed}</b> / {diff.total}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={showDiff}
-                  onClick={() => setShowDiff((v) => !v)}
-                  className="rounded-md px-1.5 py-0.5 text-[12px] font-semibold text-ink-muted underline decoration-line-strong underline-offset-2 hover:text-ink coarse:min-h-11 coarse:px-2"
-                >
-                  {showDiff ? '표시 끄기' : '다른 어절 표시'}
-                </button>
-              </>
-            )}
-          </p>
-
-          <p className="whitespace-pre-line font-serif text-[15.5px] leading-[1.85] text-ink-soft">
+          {(single || base) && (
+            <p className="mb-2.5 flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-muted">
+              {single && <span>{current.label}</span>}
+              {isBase && !single && <span>지금 보고 있는 판본</span>}
+              {!isBase && base && (
+                <>
+                  {showDiff && (
+                    <span className="tnum">
+                      {josa(shortLabel(base.label), '과', '와')} 다른 어절 <span className="text-ink">{diff.changed}</span> / {diff.total}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={showDiff}
+                    onClick={() => setShowDiff((v) => !v)}
+                    className="underline decoration-line-strong underline-offset-4 hover:text-ink coarse:min-h-11"
+                  >
+                    {showDiff ? '표시 끄기' : '다른 어절 표시'}
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          <p className="max-w-[72ch] whitespace-pre-line text-[15px] leading-[1.8] text-ink">
             {diff.pieces.map((p, i) =>
               p.changed ? (
-                <mark key={i} className="-mx-0.5 rounded-[3px] bg-reading-light px-0.5 text-reading-dark box-decoration-clone">
+                <mark key={i} className="rounded-[2px] bg-line box-decoration-clone text-ink">
                   {p.text}
                 </mark>
               ) : (
@@ -155,30 +133,6 @@ export function TranslationComparison({ translations, highlightKey, readKeys = [
           </p>
         </div>
       </div>
-
-      {!single && (
-        <div className="flex items-center justify-between gap-2 border-t border-line-soft px-5 py-2.5 text-[13px] text-ink-muted">
-          <button
-            type="button"
-            onClick={() => choose(prev.key)}
-            className="inline-flex items-center gap-1 rounded-control border border-line bg-paper px-3 py-1 font-semibold text-ink-soft hover:border-line-strong hover:text-ink coarse:min-h-11"
-          >
-            <ArrowLeft size={14} aria-hidden />
-            {shortLabel(prev.label)}
-          </button>
-          <span className="tnum">
-            {index + 1} / {translations.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => choose(next.key)}
-            className="inline-flex items-center gap-1 rounded-control border border-line bg-paper px-3 py-1 font-semibold text-ink-soft hover:border-line-strong hover:text-ink coarse:min-h-11"
-          >
-            {shortLabel(next.label)}
-            <ArrowRight size={14} aria-hidden />
-          </button>
-        </div>
-      )}
     </section>
   );
 }

@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Check, Star } from 'lucide-react';
-import { Breadcrumbs, Page, SectionHeading, type Crumb } from '../components/layout/Page';
+import { Check } from 'lucide-react';
+import { Breadcrumbs, DetailTitle, MetaRows, Page, SectionHeading, type Crumb } from '../components/layout/Page';
 import { BookCover } from '../components/ui/BookCover';
 import { Tabs } from '../components/ui/Tabs';
-import { StarRating } from '../components/ui/StarRating';
 import { PageLoader, EmptyState } from '../components/ui/States';
 import { VolumeRow } from '../components/book/VolumeRow';
 import { SetReviewPanel } from '../components/book/SetReviewPanel';
@@ -22,9 +21,8 @@ import {
   groupToEditionSet,
   editionToVolume,
 } from '../utils/bookMappers';
-import { parseEditionSetId, parseVolumeId } from '../utils/editionUtils';
-import { formatDate, progressPercent, splitGenre, volumeLabel } from '../utils/format';
-import { setReview } from '../utils/readingState';
+import { findCountry } from '../domain/stats/computeStats';
+import { formatDate, splitGenre, volumeLabel } from '../utils/format';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useWorkStatuses } from '../hooks/useLibrary';
 import { ReadingMark } from '../components/ui/ReadingMark';
@@ -44,7 +42,7 @@ export function BookDetailPage() {
   const [selectedPublisher, setSelectedPublisher] = useState<string>('');
 
   const { setGroupedData } = useBookStore();
-  const { getSetCompletionLog, volumeLogs, setCompletionLogs } = useLogStore();
+  const { getSetCompletionLog, volumeLogs } = useLogStore();
   useDocumentTitle(dbWork?.title);
 
   useEffect(() => {
@@ -94,22 +92,6 @@ export function BookDetailPage() {
     }
   }
 
-  // 이 작품에 대한 내 기록 요약
-  const myRecord = useMemo(() => {
-    if (!dbWork) return null;
-    const completions = setCompletionLogs
-      .filter((l) => l.workId === dbWork.id)
-      .map((l) => ({ log: l, ...setReview(l, volumeLogs), publisher: parseEditionSetId(l.editionSetId).publisher }))
-      .sort((a, b) => b.log.createdAt.localeCompare(a.log.createdAt));
-    const reading = volumeLogs
-      .filter((l) => l.workId === dbWork.id && l.readingState === 'reading')
-      .map((l) => {
-        const edition = dbEditions.find((e) => e.id === parseVolumeId(l.volumeId));
-        return { log: l, edition };
-      });
-    return { completions, reading };
-  }, [dbWork, setCompletionLogs, volumeLogs, dbEditions]);
-
   const related = useRelatedWorks(dbWork, series);
 
   if (loading) return <PageLoader />;
@@ -158,9 +140,15 @@ export function BookDetailPage() {
     .filter((g) => !!getSetCompletionLog(groupKey(dbWork.id, g.publisher)))
     .map((g) => `pub-${g.publisher}`);
   const hasTranslations = allTranslations.length > 0;
-  const hasSide = hasTranslations || related.items.length > 0;
   const hasMultiplePublishers = editionGroups.length > 1;
   const tags = splitGenre(dbWork.genre);
+  const lists = dbWork.lists ?? [];
+  const facts = [
+    { label: '발표', value: dbWork.published_year },
+    { label: '국가', value: findCountry(tags) },
+    { label: '분류', value: tags.length > 0 && <TagLinks param="tag" values={tags} /> },
+    { label: '목록', value: lists.length > 0 && <TagLinks param="list" values={lists} /> },
+  ];
 
   const crumbs: Crumb[] = [
     { label: '둘러보기', to: '/' },
@@ -174,16 +162,9 @@ export function BookDetailPage() {
     <Page>
       <Breadcrumbs items={crumbs} />
 
-      <div
-        className={`mt-6 grid gap-x-10 gap-y-10 lg:mt-8 lg:grid-cols-[232px_minmax(0,1fr)] 2xl:gap-x-16 ${
-          hasSide
-            ? 'xl:grid-cols-[248px_minmax(0,1fr)_320px] 2xl:grid-cols-[288px_minmax(0,1fr)_380px] 3xl:grid-cols-[320px_minmax(0,1fr)_440px]'
-            : 'xl:grid-cols-[264px_minmax(0,1fr)] 2xl:grid-cols-[300px_minmax(0,1fr)]'
-        }`}
-      >
-        {/* 표지와 내 기록 */}
-        <aside className="lg:row-span-2 xl:row-span-1" aria-label="표지와 내 기록">
-          <div className="lg:sticky lg:top-24">
+      <div className="mt-6 grid gap-x-14 gap-y-7 lg:mt-7 lg:grid-cols-[230px_minmax(0,1fr)]">
+        <aside aria-label="표지와 서지">
+          <div className="lg:sticky lg:top-20">
             <BookCover
               src={displayCoverUrl}
               alt={`${dbWork.title} 표지`}
@@ -193,70 +174,38 @@ export function BookDetailPage() {
               className="mx-auto w-40 sm:w-48 lg:w-full"
             />
             {hasMultiplePublishers && activePublisher && (
-              <p className="mt-3 text-center text-[12.5px] text-ink-muted lg:text-left">{activePublisher} 판 표지</p>
+              <p className="mt-2.5 text-center text-[12.5px] text-ink-muted lg:text-left">{activePublisher} 판 표지</p>
             )}
-            {myRecord && (
-              <div className="hidden lg:block">
-                <MyRecord record={myRecord} />
-              </div>
-            )}
+            <MetaRows rows={facts} className="mt-5 hidden lg:block" />
           </div>
         </aside>
 
-        {/* 본문 */}
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-10">
           <header>
-            <h1 className="text-balance font-serif text-[36px] font-bold leading-[1.02] tracking-[-0.035em] text-ink sm:text-[48px] 2xl:text-[56px]">
-              {dbWork.title}
-            </h1>
-            <p className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[17px] text-ink-soft">
-              <Link to={`/author/${encodeURIComponent(dbWork.author)}`} className="link-quiet">
-                {dbWork.author}
-              </Link>
-              {dbWork.published_year ? <span className="tnum text-ink-muted">{dbWork.published_year}년</span> : null}
+            <DetailTitle>{dbWork.title}</DetailTitle>
+            <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 text-[15px] text-ink-muted">
+              <Link to={`/author/${encodeURIComponent(dbWork.author)}`} className="link-quiet">{dbWork.author}</Link>
+              {dbWork.published_year ? <span className="tnum">· {dbWork.published_year}</span> : null}
               {series && (
-                <Link to={`/series/${series.id}`} className="link-quiet font-normal text-ink-muted">
-                  {series.title}
-                  {dbWork.series_order != null ? ` ${dbWork.series_order}부` : ''}
-                </Link>
+                <>
+                  <span aria-hidden>·</span>
+                  <Link to={`/series/${series.id}`} className="link-quiet">
+                    {series.title}
+                    {dbWork.series_order != null ? ` ${dbWork.series_order}부` : ''}
+                  </Link>
+                </>
               )}
             </p>
-            {(tags.length > 0 || (dbWork.lists?.length ?? 0) > 0) && (
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {tags.map((t) => (
-                  <Link key={t} to={`/?tag=${encodeURIComponent(t)}`} className="chip transition-colors hover:border-ink-faint hover:text-ink">
-                    {t}
-                  </Link>
-                ))}
-                {dbWork.lists?.map((list) => (
-                  <Link key={list} to={`/?list=${encodeURIComponent(list)}`} className="chip border-transparent bg-paper-sunken transition-colors hover:text-ink">
-                    {list}
-                  </Link>
-                ))}
-              </div>
-            )}
+            <p className={`text-pretty mt-5 max-w-[72ch] whitespace-pre-line text-[15px] leading-[1.75] ${dbWork.description ? 'text-ink' : 'text-ink-muted'}`}>
+              {dbWork.description || '등록된 작품 소개가 없습니다.'}
+            </p>
+            <MetaRows rows={facts} className="mt-5 border-y border-line lg:hidden" />
           </header>
 
-          {myRecord && (
-            <div className="max-w-md lg:hidden">
-              <MyRecord record={myRecord} />
-            </div>
-          )}
+          <section aria-labelledby="editions-heading">
+            <SectionHeading plain id="editions-heading" title="판본 및 기록" />
 
-          <p className="text-pretty mt-8 max-w-[68ch] whitespace-pre-line text-[17px] leading-[1.8] text-ink-soft">
-            {dbWork.description || '등록된 작품 소개가 없습니다.'}
-          </p>
-
-          <section className="mt-12" aria-labelledby="editions-heading">
-            <SectionHeading
-              id="editions-heading"
-              title="판본"
-              count={`${editionGroups.length}개 출판사, ${dbEditions.length}권`}
-            />
-
-            {editionGroups.length === 0 && (
-              <p className="well px-6 py-8 text-[14.5px] text-ink-muted">아직 등록된 판본이 없습니다.</p>
-            )}
+            {editionGroups.length === 0 && <p className="border-y border-line py-6 text-[14px] text-ink-muted">아직 등록된 판본이 없습니다.</p>}
 
             {hasMultiplePublishers && (
               <Tabs
@@ -264,12 +213,17 @@ export function BookDetailPage() {
                 value={activePublisher}
                 onChange={setSelectedPublisher}
                 items={editionGroups.map((g) => {
-                  const complete = !!getSetCompletionLog(groupKey(dbWork.id, g.publisher));
+                  const setId = groupKey(dbWork.id, g.publisher);
+                  const complete = !!getSetCompletionLog(setId);
+                  const reading = !complete && volumeLogs.some((l) => l.editionSetId === setId && l.readingState === 'reading');
                   return {
                     value: g.publisher,
                     label: g.publisher,
-                    count: g.editions.length,
-                    adornment: complete ? <Check size={14} strokeWidth={3} className="text-completed" aria-label="완독" /> : undefined,
+                    adornment: complete ? (
+                      <Check size={13} strokeWidth={2.4} aria-label="완독" />
+                    ) : reading ? (
+                      <span className="text-[12px] font-normal text-ink-muted">읽는 중</span>
+                    ) : undefined,
                   };
                 })}
               />
@@ -277,35 +231,38 @@ export function BookDetailPage() {
 
             {selectedGroup && (() => {
               const setId = groupKey(dbWork.id, selectedGroup.publisher);
-              const setComplete = !!getSetCompletionLog(setId);
+              const setLog = getSetCompletionLog(setId);
               const volCount = selectedGroup.editions.length;
               const isSingle = volCount === 1;
               const firstEditionId = selectedGroup.editions[0]?.id;
               const isRepresentative = repEditionId === firstEditionId;
               const totalPages = selectedGroup.editions.reduce((sum, e) => sum + (e.page_count || 0), 0);
+              const summary = [
+                hasMultiplePublishers ? null : selectedGroup.publisher,
+                isSingle ? null : `${volCount}권`,
+                !isSingle && totalPages > 0 ? `모두 ${totalPages.toLocaleString()}쪽` : null,
+                setLog ? `${formatDate(setLog.createdAt)} 완독` : null,
+              ].filter(Boolean).join(' · ');
+              const canPickCover = !!firstEditionId && hasMultiplePublishers;
 
               return (
-                <div className={`border-b border-line ${hasMultiplePublishers ? '' : '-mt-5'}`}>
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line py-3 text-[13px] text-ink-muted">
-                    <span className="font-semibold text-ink">{selectedGroup.publisher}</span>
-                    <span className="tnum">{isSingle ? '한 권' : `${volCount}권 구성`}</span>
-                    {totalPages > 0 && <span className="tnum">{totalPages.toLocaleString()}쪽</span>}
-                    {setComplete && <span className="tag tag-on">완독</span>}
-                    {firstEditionId && hasMultiplePublishers && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSetRepresentative(firstEditionId)}
-                        disabled={savingCover || isRepresentative}
-                        className={`ml-auto inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2 text-[12.5px] font-medium transition-colors disabled:cursor-default ${
-                          isRepresentative ? 'text-star' : 'text-ink-muted hover:bg-paper-sunken hover:text-ink'
-                        }`}
-                      >
-                        <Star size={12} className={isRepresentative ? 'fill-star' : ''} aria-hidden />
-                        {isRepresentative ? '대표 표지' : '대표 표지로 지정'}
-                      </button>
-                    )}
-                  </div>
-                  <ul className="divide-y divide-line">
+                <div className={hasMultiplePublishers ? '' : 'border-t border-line'}>
+                  {(summary || canPickCover) && (
+                    <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 border-b border-line py-1.5 text-[13px] text-ink-muted">
+                      <span className="tnum">{summary}</span>
+                      {canPickCover && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSetRepresentative(firstEditionId)}
+                          disabled={savingCover || isRepresentative}
+                          className={`ml-auto inline-flex h-7 items-center text-[12.5px] coarse:h-11 ${isRepresentative ? 'text-ink-muted' : 'underline decoration-line-strong underline-offset-4 hover:text-ink'}`}
+                        >
+                          {isRepresentative ? '대표 표지' : '대표 표지로 지정'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <ul className="divide-y divide-line border-b border-line">
                     {selectedGroup.editions.map((edition) => (
                       <VolumeRow
                         key={edition.id}
@@ -316,88 +273,48 @@ export function BookDetailPage() {
                         editionSetId={setId}
                         isSingleVolume={isSingle}
                         totalPages={edition.page_count || undefined}
-                        canEdit
                       />
                     ))}
                   </ul>
-                  {!isSingle && setComplete && (
+                  {!isSingle && setLog && (
                     <SetReviewPanel
                       editionSetId={setId}
                       workId={dbWork.id}
                       publisher={selectedGroup.publisher}
                       title={dbWork.title}
                       isSinglePublisher={!hasMultiplePublishers}
-                      canEdit
                     />
                   )}
                 </div>
               );
             })()}
           </section>
-        </div>
 
-        {hasSide && (
-          <aside className="min-w-0 lg:col-start-2 xl:col-start-3 xl:row-start-1" aria-label="번역 비교와 관련 작품">
-            <div className="space-y-8 xl:sticky xl:top-24">
-              {hasTranslations && (
-                <TranslationComparison
-                  translations={allTranslations}
-                  highlightKey={`pub-${activePublisher}`}
-                  readKeys={readTranslationKeys}
-                />
-              )}
-              {related.items.length > 0 && <RelatedWorks title={related.title} items={related.items} currentId={dbWork.id} moreLink={related.more} />}
-            </div>
-          </aside>
-        )}
+          {hasTranslations && (
+            <TranslationComparison
+              translations={allTranslations}
+              highlightKey={`pub-${activePublisher}`}
+              readKeys={readTranslationKeys}
+            />
+          )}
+          {related.items.length > 0 && <RelatedWorks title={related.title} items={related.items} currentId={dbWork.id} moreLink={related.more} />}
+        </div>
       </div>
     </Page>
   );
 }
 
-interface MyRecordData {
-  completions: { log: { id: string; createdAt: string }; rating: number | null; liked: boolean; publisher: string }[];
-  reading: { log: { id: string; currentPage: number | null }; edition?: DbEdition }[];
-}
-
-function MyRecord({ record }: { record: MyRecordData }) {
-  const { completions, reading } = record;
-  if (completions.length === 0 && reading.length === 0) {
-    return <p className="mt-6 border-t border-line pt-4 text-[13px] text-ink-muted">아직 읽지 않은 책입니다.</p>;
-  }
+/** 누르면 둘러보기에서 같은 분류·목록만 보여 준다 */
+function TagLinks({ param, values }: { param: 'tag' | 'list'; values: string[] }) {
   return (
-    <div className="mt-6 space-y-4 border-t border-line pt-4">
-      <p className="text-[13px] font-semibold text-ink">내 기록</p>
-      {completions.map((c) => (
-        <div key={c.log.id}>
-          <div className="flex items-center gap-2">
-            <span className="tag tag-on">완독</span>
-            <span className="tnum text-[13px] text-ink-soft">{formatDate(c.log.createdAt)}</span>
-          </div>
-          <p className="mt-1.5 text-[12.5px] text-ink-muted">{c.publisher} 판</p>
-          {(c.rating || c.liked) && (
-            <div className="mt-1.5 flex items-center gap-2">
-              <StarRating rating={c.rating} size="sm" readonly showEmpty={false} />
-              {c.liked && <span className="text-[12.5px] font-semibold text-ink">인생책</span>}
-            </div>
-          )}
-        </div>
+    <span className="flex flex-wrap justify-end gap-x-1">
+      {values.map((v, i) => (
+        <span key={v}>
+          <Link to={`/?${param}=${encodeURIComponent(v)}`} className="link-quiet">{v}</Link>
+          {i < values.length - 1 && ','}
+        </span>
       ))}
-      {reading.map((r) => {
-        const pct = progressPercent(r.log.currentPage, r.edition?.page_count);
-        return (
-          <div key={r.log.id}>
-            <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">
-              <span className="tag tag-in">읽는 중{pct !== null && <span className="tnum">{pct}%</span>}</span>
-              {r.edition && <span>{`${r.edition.publisher} ${volumeLabel(r.edition.volume_number)}`}</span>}
-            </p>
-            <p className="tnum mt-1 text-[12.5px] text-ink-muted">
-              {r.log.currentPage ? `${r.log.currentPage}${r.edition?.page_count ? ` / ${r.edition.page_count}` : ''}쪽` : '쪽수 미입력'}
-            </p>
-          </div>
-        );
-      })}
-    </div>
+    </span>
   );
 }
 
@@ -426,38 +343,26 @@ function RelatedWorks({ title, items, currentId, moreLink }: { title: string; it
   const statuses = useWorkStatuses(items);
   return (
     <section aria-labelledby="related-heading">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 id="related-heading" className="font-serif text-[19px] font-bold tracking-[-0.03em] text-ink">
-          {title}
-        </h2>
-        {moreLink && (
-          <Link to={moreLink} className="shrink-0 text-[13px] text-ink-muted transition-colors hover:text-ink">
-            모두 보기
-          </Link>
-        )}
-      </div>
-      <ul className="divide-y divide-line border-y border-ink">
+      <SectionHeading
+        plain
+        id="related-heading"
+        title={title}
+        action={moreLink && <Link to={moreLink} className="link-quiet text-[13px] text-ink-muted">모두 보기</Link>}
+      />
+      <ul className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
         {items.map((w) => {
           const current = w.id === currentId;
           const status = statuses.get(w.id);
+          const order = w.series_id && w.series_order != null ? `${w.series_order}부` : w.published_year;
           return (
             <li key={w.id}>
-              <Link
-                to={`/book/${w.id}`}
-                aria-current={current ? 'page' : undefined}
-                className={`group flex items-center gap-3 py-2.5 ${current ? 'pointer-events-none' : ''}`}
-              >
-                <BookCover src={w.cover} alt="" title={w.title} className="w-9 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-[14px] font-medium ${current ? 'text-ink-muted' : 'text-ink group-hover:underline'} decoration-line-strong underline-offset-4`}>
-                    {w.series_order != null && w.series_id ? `${w.series_order}부 ` : ''}
-                    {w.title}
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-2 text-[12.5px] text-ink-muted">
-                    {current ? '지금 보는 작품' : w.published_year ? <span className="tnum">{w.published_year}</span> : null}
-                    {status && !current && <ReadingMark state={status.state} percent={status.percent} rating={status.rating} liked={status.liked} />}
-                  </span>
-                </span>
+              <Link to={`/book/${w.id}`} aria-current={current ? 'page' : undefined} className={`tile group ${current ? 'pointer-events-none' : ''}`}>
+                <BookCover src={w.cover} alt="" title={w.title} author={w.author} className="w-full" />
+                <p className="tile-title mt-2 line-clamp-2">{w.title}</p>
+                <p className="tile-meta tnum flex items-center gap-1.5">
+                  {order}
+                  {current ? <span>보는 중</span> : status && <ReadingMark state={status.state} percent={status.percent} rating={status.rating} liked={status.liked} />}
+                </p>
               </Link>
             </li>
           );

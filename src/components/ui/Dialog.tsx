@@ -83,11 +83,11 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className={`animate-rise relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-lg border border-line bg-paper-raised shadow-pop outline-none sm:rounded-lg ${WIDTH[size]}`}
+        className={`animate-rise relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-paper-raised shadow-pop outline-none sm:rounded-card ${WIDTH[size]}`}
       >
         <div className="flex items-start gap-4 px-6 pb-2 pt-6">
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="font-serif text-[21px] font-bold leading-snug text-ink">
+            <h2 id={titleId} className="text-[18px] leading-snug text-ink">
               {title}
             </h2>
             {description && (

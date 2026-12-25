@@ -123,7 +123,7 @@ test('독서 기록: 카탈로그에 없는 여러 권 판본의 전권 완독 �
     rec('set_completion', { editionSetId: 'gone::가상출판사', workId: 'gone', rating: 5, createdAt: '2026-02-01T00:00:00.000Z' }),
   ]);
   const html = render(h(ReadingLogPage));
-  assert.match(html, /완독 기록<\/dt><dd[^>]*>3</, '권 줄 2개와 전권 완독 줄');
+  assert.match(html, /독서 기록<\/h1><span[^>]*>3</, '권 줄 2개와 전권 완독 줄');
   assert.match(html, /카탈로그에 아직 없는 책/);
   assert.doesNotMatch(html, /href="\/book\/gone"/);
 });
@@ -134,5 +134,5 @@ test('독서 기록: 카탈로그에 없는 한 권짜리는 권 줄 하나로 (
     rec('set_completion', { editionSetId: 'gone::가상출판사', workId: 'gone' }),
   ]);
   const html = render(h(ReadingLogPage));
-  assert.match(html, /완독 기록<\/dt><dd[^>]*>1</);
+  assert.match(html, /독서 기록<\/h1><span[^>]*>1</);
 });

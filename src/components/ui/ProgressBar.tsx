@@ -1,9 +1,7 @@
-const FILL = { reading: 'bg-reading', completed: 'bg-completed', ink: 'bg-ink-soft' } as const;
-const TRACK = { reading: 'bg-reading-light', completed: 'bg-completed-light', ink: 'bg-paper-sunken' } as const;
-
 interface ProgressBarProps {
   value: number;
-  tone?: keyof typeof FILL;
+  /** 읽는 중은 회색, 다 읽은 비율은 차콜 */
+  tone?: 'reading' | 'completed';
   label?: string;
   className?: string;
 }
@@ -17,9 +15,12 @@ export function ProgressBar({ value, tone = 'reading', label, className = '' }: 
       aria-valuemax={100}
       aria-valuenow={Math.round(pct)}
       aria-label={label}
-      className={`h-1.5 overflow-hidden rounded-full ${TRACK[tone]} ${className}`}
+      className={`h-1 overflow-hidden rounded-full bg-line ${className}`}
     >
-      <div className={`h-full w-full origin-left rounded-full transition-transform duration-500 ${FILL[tone]}`} style={{ transform: `scaleX(${pct / 100})` }} />
+      <div
+        className={`h-full w-full origin-left transition-transform duration-500 ${tone === 'completed' ? 'bg-ink' : 'bg-[var(--color-progress)]'}`}
+        style={{ transform: `scaleX(${pct / 100})` }}
+      />
     </div>
   );
 }

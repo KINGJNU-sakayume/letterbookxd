@@ -86,11 +86,11 @@ export function FlowchartEditorEdge({
               onBlur={handleConfirm}
               onKeyDown={handleKeyDown}
               placeholder="설명"
-              className="w-28 rounded-[4px] border border-line-strong bg-paper-raised px-1.5 py-0.5 text-[11px] text-ink shadow-sm outline-none focus:border-ink focus:ring-1 focus:ring-ink"
+              className="w-28 rounded-[4px] border border-line-strong bg-paper-raised px-1.5 py-0.5 text-[11px] text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink"
             />
           ) : label ? (
             <span
-              className="cursor-pointer rounded-[4px] border border-line bg-paper-raised/95 px-1.5 py-0.5 text-[11px] italic text-ink-muted shadow-sm transition-colors hover:bg-paper"
+              className="cursor-pointer rounded-[4px] border border-line bg-paper-raised/95 px-1.5 py-0.5 text-[11px] text-ink-muted transition-colors hover:bg-paper"
               onDoubleClick={handleDoubleClick}
             >
               {label as string}

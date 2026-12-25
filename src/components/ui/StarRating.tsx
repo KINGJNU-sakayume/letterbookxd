@@ -14,8 +14,8 @@ const SIZE = { xs: 11, sm: 14, md: 18, lg: 30 } as const;
 // 손가락으로 누르는 기기: 별 하나의 누르는 면적을 44px로 넓히고, 작은 별은 그림도 조금 키운다
 const TOUCH_BUTTON = { xs: '', sm: 'coarse:h-11 coarse:w-10', md: 'coarse:h-11 coarse:w-11', lg: 'coarse:h-11 coarse:w-11' } as const;
 const TOUCH_GLYPH = { xs: '', sm: 'coarse:h-[22px] coarse:w-[22px]', md: 'coarse:h-6 coarse:w-6', lg: '' } as const;
-/** 빈 별 테두리. 누를 수 있는 별은 종이 바탕에서 3:1을 넘겨 자리가 보이게 한다 */
-const EMPTY_STROKE = { readonly: 'var(--color-rule-strong)', interactive: 'var(--color-field-edge)' } as const;
+/** 빈 별 테두리. 누를 수 있는 별은 조금 더 진하게 그려 자리가 보이게 한다 */
+const EMPTY_STROKE = { readonly: 'var(--color-star-empty)', interactive: 'var(--color-star-empty)' } as const;
 const STAR = 'M12 2.8l2.78 5.9 6.47.78-4.78 4.43 1.26 6.4L12 17.18l-5.73 3.13 1.26-6.4-4.78-4.43 6.47-.78z';
 
 function Star({ filled, px, preview, interactive = false, className = '' }: { filled: boolean; px: number; preview?: boolean; interactive?: boolean; className?: string }) {
@@ -27,7 +27,7 @@ function Star({ filled, px, preview, interactive = false, className = '' }: { fi
           fill: filled ? (preview ? 'var(--color-muted)' : 'var(--color-ink)') : 'transparent',
           stroke: filled ? (preview ? 'var(--color-muted)' : 'var(--color-ink)') : EMPTY_STROKE[interactive ? 'interactive' : 'readonly'],
         }}
-        strokeWidth={1.6}
+        strokeWidth={1.4}
         strokeLinejoin="round"
       />
     </svg>
@@ -51,7 +51,7 @@ export function StarRating({
       return showEmpty ? <span className="text-[12.5px] leading-none text-ink-faint" aria-label="별점 없음">없음</span> : null;
     }
     return (
-      <span role="img" aria-label={`별점 ${rating}점`} className="inline-flex items-center gap-px">
+      <span role="img" aria-label={`별점 ${rating}점`} className="inline-flex items-center gap-px align-middle">
         {[1, 2, 3, 4, 5].map((s) => (
           <Star key={s} filled={s <= rating} px={px} />
         ))}

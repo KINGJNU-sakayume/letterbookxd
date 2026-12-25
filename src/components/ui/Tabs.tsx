@@ -38,7 +38,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`hide-scrollbar flex items-end gap-4 overflow-x-auto border-b border-line sm:gap-6 ${className}`}
+      className={`hide-scrollbar flex items-end gap-5 overflow-x-auto border-b border-line ${className}`}
     >
       {items.map((it) => {
         const active = it.value === value;
@@ -50,18 +50,18 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(it.value)}
-            className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-3 pt-1 font-medium transition-colors coarse:pt-2.5 ${
-              size === 'sm' ? 'text-[14px]' : 'text-[15px]'
-            } ${active ? 'text-ink' : 'text-ink-muted hover:text-ink'}`}
+            className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-2.5 pt-1 transition-colors coarse:pt-2.5 ${
+              size === 'sm' ? 'text-[13.5px]' : 'text-[14px]'
+            } ${active ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'}`}
           >
             {it.label}
             {it.count !== undefined && (
-              <span className={`tnum text-[12.5px] ${active ? 'text-ink-muted' : 'text-ink-faint'}`}>{it.count}</span>
+              <span className={`tnum text-[12.5px] ${active ? 'font-normal text-ink-muted' : 'text-ink-faint'}`}>{it.count}</span>
             )}
             {it.adornment}
             <span
               aria-hidden
-              className={`absolute inset-x-0 -bottom-px h-[2px] transition-colors ${active ? 'bg-reading' : 'bg-transparent'}`}
+              className={`absolute inset-x-0 bottom-0 h-[1.5px] transition-colors ${active ? 'bg-ink' : 'bg-transparent'}`}
             />
           </button>
         );

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Pencil, Search, Trash2, X } from 'lucide-react';
 import { Page, PageHeader } from '../components/layout/Page';
 import { BookCover } from '../components/ui/BookCover';
 import { StarRating } from '../components/ui/StarRating';
@@ -8,12 +8,12 @@ import { LikeButton } from '../components/ui/LikeButton';
 import { Dialog } from '../components/ui/Dialog';
 import { useConfirm } from '../components/ui/confirm';
 import { EmptyState, PageLoader } from '../components/ui/States';
-import { Figure, Figures } from '../components/ui/Figure';
+import { LikedHeart } from '../components/ui/ReadingMark';
 import { useLogStore } from '../store/logStore';
 import { useCatalogStore } from '../store/catalogStore';
 import { toast } from '../store/toastStore';
 import { parseEditionSetId, parseVolumeId } from '../utils/editionUtils';
-import { compareKo, volumeLabel, WEEKDAYS } from '../utils/format';
+import { compareKo, volumeLabel } from '../utils/format';
 import { matchesQuery } from '../lib/hangul';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { MISSING_SERIES_TITLE, MISSING_WORK_TITLE } from '../utils/readingState';
@@ -27,8 +27,8 @@ const KIND_LABEL: Record<Kind, string> = {
   series: '시리즈 완주',
   reading: '읽는 중',
 };
-/** 도구 줄의 고르는 칸: 옆 필터가 없는 화면(lg 미만)에서는 같은 너비로 한 줄, 전화기에서는 두 칸씩 */
-const SELECT = 'field-select h-10 w-auto min-w-0 py-0 text-[14px] max-lg:flex-1 max-sm:min-w-[42%]';
+/** 도구 줄의 고르는 칸. 전화기에서는 두 칸씩 놓여 여섯 가지가 모두 보인다 */
+const SELECT = 'field-select field-inline max-sm:w-full';
 
 const SORT_LABEL: Record<SortOption, string> = { date: '날짜순', rating: '별점 높은순', author: '작가순' };
 
@@ -220,19 +220,11 @@ export function ReadingLogPage() {
 
   if (!hasLoaded || status === 'idle' || status === 'loading') return <PageLoader />;
 
-  const completedCount = entries.filter((e) => e.kind !== 'reading').length;
+  const reset = () => update({ year: null, min: null, kind: null, author: null, q: null });
 
   return (
     <Page>
-      <PageHeader
-        title="독서 기록"
-        actions={
-          <Figures>
-            <Figure label="완독 기록" value={completedCount} unit="건" />
-            {years.length > 0 && <Figure label="기록을 시작한 해" value={years[years.length - 1][0]} unit="년" />}
-          </Figures>
-        }
-      />
+      <PageHeader title="독서 기록" count={entries.length} />
 
       {entries.length === 0 ? (
         <EmptyState
@@ -241,207 +233,74 @@ export function ReadingLogPage() {
           action={<Link to="/" className="btn btn-primary">둘러보기</Link>}
         />
       ) : (
-        <div className="lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[200px_minmax(0,1fr)] 2xl:gap-16">
-          <aside className="hidden lg:block" aria-label="기록 필터">
-            <div className="sticky top-24 space-y-8">
-              <FilterList title="연도">
-                <FilterItem active={!year} onClick={() => update({ year: null })} count={entries.length}>전체</FilterItem>
-                {years.map(([y, n]) => (
-                  <FilterItem key={y} active={year === y} onClick={() => update({ year: year === y ? null : String(y) })} count={n}>
-                    {y}년
-                  </FilterItem>
-                ))}
-              </FilterList>
-              <FilterList title="별점">
-                <FilterItem active={!minRating} onClick={() => update({ min: null })}>전체</FilterItem>
-                {[5, 4, 3].map((r) => (
-                  <FilterItem key={r} active={minRating === r} onClick={() => update({ min: minRating === r ? null : String(r) })}>
-                    <span className="inline-flex items-center gap-1.5">
-                      <StarRating rating={r} size="xs" readonly />
-                      {r < 5 && <span className="text-[12.5px]">이상</span>}
-                    </span>
-                  </FilterItem>
-                ))}
-              </FilterList>
-              <FilterList title="구분">
-                <FilterItem active={!kind} onClick={() => update({ kind: null })}>전체</FilterItem>
-                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
-                  <FilterItem
-                    key={k}
-                    active={kind === k}
-                    onClick={() => update({ kind: kind === k ? null : k })}
-                    count={entries.filter((e) => e.kind === k).length}
-                  >
-                    {KIND_LABEL[k]}
-                  </FilterItem>
-                ))}
-              </FilterList>
-            </div>
-          </aside>
-
-          <section className="min-w-0" aria-label="기록 목록">
-            <div className="mb-6 flex flex-wrap items-center gap-2.5">
-              <div className="flex h-10 min-w-0 flex-1 items-center gap-2 field-shell lg:max-w-xs">
-                <Search size={15} className="shrink-0 text-ink-faint" aria-hidden />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => update({ q: e.target.value || null })}
-                  placeholder="제목, 작가로 찾기"
-                  aria-label="기록 안에서 찾기"
-                  className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
-                />
-                {query && (
-                  <button type="button" onClick={() => update({ q: null })} className="rounded p-0.5 text-ink-faint hover:text-ink" aria-label="지우기">
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-              {/* lg 미만에서는 고르는 칸을 찾기 줄 아래에 가지런히 놓는다. lg부터는 한 줄에 풀어 놓는다 */}
-              <div className="flex flex-wrap items-center gap-2.5 max-lg:order-last max-lg:basis-full lg:contents">
-                <select value={year ?? ''} onChange={(e) => update({ year: e.target.value || null })} aria-label="연도" className={`${SELECT} lg:hidden`}>
-                  <option value="">모든 연도</option>
-                  {years.map(([y]) => <option key={y} value={y}>{y}년</option>)}
-                </select>
-                <select value={kind ?? ''} onChange={(e) => update({ kind: e.target.value || null })} aria-label="구분" className={`${SELECT} lg:hidden`}>
-                  <option value="">모든 기록</option>
-                  {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-                {authors.length > 1 && (
-                  <select value={author} onChange={(e) => update({ author: e.target.value || null })} aria-label="작가" className={`${SELECT} lg:max-w-[14rem]`}>
-                    <option value="">모든 작가</option>
-                    {authors.map((a) => <option key={a} value={a}>{a}</option>)}
-                  </select>
-                )}
-                <select value={sort} onChange={(e) => update({ sort: e.target.value === 'date' ? null : e.target.value })} aria-label="정렬" className={`${SELECT} lg:order-last lg:ml-auto`}>
-                  {(Object.keys(SORT_LABEL) as SortOption[]).map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
-                </select>
-              </div>
-              <p className="tnum text-[13.5px] text-ink-muted" aria-live="polite">{filtered.length}건</p>
-              {hasFilters && (
-                <button type="button" onClick={() => update({ year: null, min: null, kind: null, author: null, q: null })} className="text-[13.5px] text-ink-muted underline decoration-line-strong underline-offset-4 hover:text-ink">
-                  필터 지우기
+        <section aria-label="기록 목록">
+          <div className="mb-5 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap" role="group" aria-label="기록 필터">
+            <div className="field-shell col-span-2 flex h-9 min-w-0 items-center gap-2 border-line sm:w-64 coarse:h-11">
+              <Search size={15} className="shrink-0 text-ink-faint" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => update({ q: e.target.value || null })}
+                placeholder="제목, 작가로 찾기"
+                aria-label="기록 안에서 찾기"
+                className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-ink-faint coarse:text-[16px] [&::-webkit-search-cancel-button]:hidden"
+              />
+              {query && (
+                <button type="button" onClick={() => update({ q: null })} className="rounded p-0.5 text-ink-faint hover:text-ink" aria-label="지우기">
+                  <X size={14} />
                 </button>
               )}
             </div>
-
-            {filtered.length === 0 ? (
-              <EmptyState title="조건에 맞는 기록이 없습니다" description="필터를 하나씩 풀어 보세요." />
-            ) : (
-              <>
-                {/* 넓은 화면: 월별 일지 표 */}
-                <table className="hidden w-full border-collapse md:table">
-                  <thead>
-                    <tr className="border-b border-ink text-left text-[13px] font-semibold text-ink-muted">
-                      {sort === 'date' && <th scope="col" className="w-[104px] pb-2.5 font-medium">월</th>}
-                      <th scope="col" className="w-16 pb-2.5 pl-4 font-medium">{sort === 'date' ? '일' : '날짜'}</th>
-                      <th scope="col" className="pb-2.5 font-medium">작품</th>
-                      <th scope="col" className="hidden pb-2.5 font-medium xl:table-cell">판본</th>
-                      <th scope="col" className="pb-2.5 font-medium">구분</th>
-                      <th scope="col" className="pb-2.5 font-medium">별점</th>
-                      <th scope="col" className="w-10 pb-2.5 text-center font-medium"><span className="sr-only">인생책</span><Heart size={13} className="mx-auto" aria-hidden /></th>
-                      <th scope="col" className="w-20 pb-2.5"><span className="sr-only">고치기</span></th>
-                    </tr>
-                  </thead>
-                  {months.map((m) => (
-                    <tbody key={m.key} className="border-b border-line">
-                      {m.entries.map((e, i) => (
-                        <tr key={e.id} className="group border-t border-line transition-colors first:border-t-0 hover:bg-paper-sunken">
-                          {sort === 'date' && i === 0 && (
-                            <td rowSpan={m.entries.length} className="border-r border-line pr-4 align-top">
-                              <div className="sticky top-24 pb-3 pt-3.5">
-                                <p className="font-serif text-[30px] font-bold leading-none tracking-[-0.035em] text-ink">{m.month}월</p>
-                                <p className="tnum mt-1.5 text-[12.5px] text-ink-muted">{m.year}년, {m.entries.length}건</p>
-                              </div>
-                            </td>
-                          )}
-                          <td className="py-2.5 pl-4 align-middle">
-                            {sort === 'date' ? (
-                              <span className="block leading-none">
-                                <span className="tnum font-serif text-[21px] font-bold tracking-[-0.03em] text-ink">{e.date.getDate()}</span>
-                                <span className="mt-1 block text-[11.5px] text-ink-faint">{WEEKDAYS[e.date.getDay()]}요일</span>
-                              </span>
-                            ) : (
-                              <span className="tnum whitespace-nowrap text-[13px] text-ink-muted">
-                                {e.date.getFullYear()}. {e.date.getMonth() + 1}. {e.date.getDate()}.
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4">
-                            <EntryLink to={e.to} className="flex min-w-0 items-center gap-3.5">
-                              <BookCover src={e.cover} alt="" title={e.title} className="w-9 shrink-0" />
-                              <span className="min-w-0">
-                                <span className="block truncate text-[15px] font-semibold text-ink decoration-line-strong underline-offset-4 hover:underline">{e.title}</span>
-                                <span className="block truncate text-[12.5px] text-ink-muted">
-                                  {e.author}
-                                  <span className="xl:hidden">{e.publisher ? `, ${e.publisher}` : ''}{e.volume ? ` ${e.volume}` : ''}</span>
-                                </span>
-                              </span>
-                            </EntryLink>
-                          </td>
-                          <td className="hidden py-2.5 pr-4 text-[13.5px] text-ink-muted xl:table-cell">
-                            {[e.publisher, e.volume].filter(Boolean).join(' ')}
-                          </td>
-                          <td className="py-2.5 pr-4"><KindTag entry={e} /></td>
-                          <td className="py-2.5 pr-4">{e.kind === 'reading' ? <span className="text-[12.5px] text-ink-faint">없음</span> : <StarRating rating={e.rating} size="sm" readonly />}</td>
-                          <td className="py-2.5 text-center">{e.liked && <Heart size={14} className="mx-auto fill-ink text-ink" aria-label="인생책" />}</td>
-                          <td className="py-2.5 text-right">
-                            <span className="inline-flex gap-0.5 text-ink-faint">
-                              <button type="button" onClick={() => setEditing(e)} className="btn-icon btn-icon-sm" aria-label={`${e.title} 기록 고치기`}>
-                                <Pencil size={14} />
-                              </button>
-                              <button type="button" onClick={() => void remove(e)} className="btn-icon btn-icon-sm hover:text-seal" aria-label={`${e.title} 기록 지우기`}>
-                                <Trash2 size={14} />
-                              </button>
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  ))}
-                </table>
-
-                {/* 좁은 화면: 월별 목록 */}
-                <div className="space-y-8 md:hidden">
-                  {months.map((m) => (
-                    <section key={m.key}>
-                      {sort === 'date' && (
-                        <h2 className="mb-0 flex items-baseline gap-2 border-b border-ink pb-2">
-                          <span className="font-serif text-[24px] font-bold tracking-[-0.035em] text-ink">{m.month}월</span>
-                          <span className="tnum text-[12.5px] text-ink-muted">{m.year}년, {m.entries.length}건</span>
-                        </h2>
-                      )}
-                      <ul className="divide-y divide-line">
-                        {m.entries.map((e) => (
-                          <li key={e.id} className="flex items-center gap-3 py-3">
-                            <span className="w-9 shrink-0 text-center leading-none">
-                              <span className="tnum font-serif text-[18px] font-bold tracking-[-0.03em] text-ink">{e.date.getDate()}</span>
-                              <span className="mt-1 block text-[11px] text-ink-faint">{sort === 'date' ? WEEKDAYS[e.date.getDay()] : `${e.date.getMonth() + 1}월`}</span>
-                            </span>
-                            <EntryLink to={e.to} className="flex min-w-0 flex-1 items-center gap-3">
-                              <BookCover src={e.cover} alt="" title={e.title} className="w-9 shrink-0" />
-                              <span className="min-w-0">
-                                <span className="block truncate text-[14.5px] font-semibold text-ink">{e.title}</span>
-                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <KindTag entry={e} />
-                                  {e.kind !== 'reading' && <StarRating rating={e.rating} size="xs" readonly showEmpty={false} />}
-                                  {e.liked && <Heart size={11} className="fill-ink text-ink" aria-label="인생책" />}
-                                </span>
-                              </span>
-                            </EntryLink>
-                            <button type="button" onClick={() => setEditing(e)} className="btn-icon text-ink-faint" aria-label={`${e.title} 기록 고치기`}>
-                              <Pencil size={15} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ))}
-                </div>
-              </>
+            <select value={year ?? ''} onChange={(e) => update({ year: e.target.value || null })} aria-label="연도" className={SELECT}>
+              <option value="">모든 연도</option>
+              {years.map(([y, n]) => <option key={y} value={y}>{y}년 ({n})</option>)}
+            </select>
+            <select value={kind ?? ''} onChange={(e) => update({ kind: e.target.value || null })} aria-label="구분" className={SELECT}>
+              <option value="">모든 구분</option>
+              {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]} ({entries.filter((e) => e.kind === k).length})</option>)}
+            </select>
+            <select value={minRating ?? ''} onChange={(e) => update({ min: e.target.value || null })} aria-label="별점" className={SELECT}>
+              <option value="">모든 별점</option>
+              {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r === 5 ? '5점' : `${r}점 이상`}</option>)}
+            </select>
+            <select value={author} onChange={(e) => update({ author: e.target.value || null })} aria-label="작가" className={`${SELECT} sm:max-w-[12rem]`}>
+              <option value="">모든 작가</option>
+              {authors.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+            {hasFilters && (
+              <p className="flex items-center gap-2 px-1 text-[13px] text-ink-muted max-sm:order-last max-sm:col-span-2" aria-live="polite">
+                <span className="tnum">{filtered.length}건</span>
+                <button type="button" onClick={reset} className="underline decoration-line-strong underline-offset-4 hover:text-ink coarse:min-h-11">
+                  필터 지우기
+                </button>
+              </p>
             )}
-          </section>
-        </div>
+            <select value={sort} onChange={(e) => update({ sort: e.target.value === 'date' ? null : e.target.value })} aria-label="정렬" className={`${SELECT} max-sm:col-span-2 sm:ml-auto`}>
+              {(Object.keys(SORT_LABEL) as SortOption[]).map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
+            </select>
+          </div>
+
+          {filtered.length === 0 ? (
+            <EmptyState title="조건에 맞는 기록이 없습니다" description="필터를 하나씩 풀어 보세요." />
+          ) : (
+            <div className="border-t border-line">
+              {months.map((m) => (
+                <section key={m.key} aria-label={sort === 'date' ? `${m.year}년 ${m.month}월` : undefined}>
+                  {sort === 'date' && (
+                    <h2 className="tnum border-b border-line bg-paper-sunken px-3 py-2 text-[13px] font-normal tracking-normal text-ink-soft">
+                      {m.year}년 {m.month}월 · {m.entries.length}건
+                    </h2>
+                  )}
+                  <ul>
+                    {m.entries.map((e) => (
+                      <EntryRow key={e.id} entry={e} withYear={sort !== 'date'} onEdit={() => setEditing(e)} onRemove={() => void remove(e)} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       <EditDialog
@@ -461,41 +320,43 @@ export function ReadingLogPage() {
   );
 }
 
-function FilterList({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <h2 className="mb-2.5 text-[12.5px] font-semibold text-ink-muted">{title}</h2>
-      <div className="flex flex-col">{children}</div>
-    </div>
-  );
-}
+const two = (n: number) => String(n).padStart(2, '0');
 
-function FilterItem({ active, count, onClick, children }: { active: boolean; count?: number; onClick: () => void; children: ReactNode }) {
+/** 기록 한 줄. 넓은 화면은 칸을 맞춘 한 줄, 좁은 화면은 제목 아래에 상태와 별점을 붙인다. */
+function EntryRow({ entry: e, withYear, onEdit, onRemove }: { entry: Entry; withYear: boolean; onEdit: () => void; onRemove: () => void }) {
+  const day = `${withYear ? `${e.date.getFullYear()}.` : ''}${two(e.date.getMonth() + 1)}.${two(e.date.getDate())}`;
+  const edition = [e.publisher, e.volume].filter(Boolean).join(' ');
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`group relative flex items-center justify-between gap-3 py-[5px] pl-3 text-left text-[14.5px] transition-colors ${
-        active ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'
-      }`}
-    >
-      <span aria-hidden className={`absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full ${active ? 'bg-reading' : 'bg-transparent group-hover:bg-line-strong'}`} />
-      <span className="min-w-0 truncate">{children}</span>
-      {count !== undefined && <span className="tnum shrink-0 text-[12.5px] font-normal text-ink-faint">{count}</span>}
-    </button>
-  );
-}
-
-function KindTag({ entry }: { entry: Entry }) {
-  if (entry.kind === 'reading') {
-    return <span className="tag tag-in">읽는 중</span>;
-  }
-  if (entry.kind === 'volume') {
-    return <span className="tag tag-on">{entry.volume ? `${entry.volume} 완독` : '완독'}</span>;
-  }
-  return (
-    <span className={`tag ${entry.kind === 'set' ? 'tag-on' : 'tag-out'}`}>{KIND_LABEL[entry.kind]}</span>
+    <li className="flex min-h-[60px] items-center gap-3 border-b border-line px-1 py-2 transition-colors hover:bg-paper-sunken sm:px-3 md:min-h-[52px] md:gap-4 md:py-1.5">
+      <time dateTime={toDateInput(e.date)} className={`tnum shrink-0 text-[13px] text-ink-soft ${withYear ? 'w-[74px]' : 'w-10'}`}>{day}</time>
+      <EntryLink to={e.to} className="group flex min-w-0 flex-1 items-center gap-3">
+        <BookCover src={e.cover} alt="" title={e.title} className="w-[26px] shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px]">
+            <span className={`font-medium text-ink ${e.to ? 'decoration-line-strong underline-offset-4 group-hover:underline' : ''}`}>{e.title}</span>
+            {e.author && <span className="text-ink-muted"> · {e.author}</span>}
+          </span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-2 text-[12.5px] text-ink-muted md:hidden">
+            <span className="shrink-0">{KIND_LABEL[e.kind]}</span>
+            {edition && <span className="truncate">{edition}</span>}
+            {e.kind !== 'reading' && <StarRating rating={e.rating} size="xs" readonly showEmpty={false} />}
+            {e.liked && <LikedHeart size={11} />}
+          </span>
+        </span>
+      </EntryLink>
+      <span className="w-32 shrink-0 truncate text-[13px] text-ink-soft max-md:hidden lg:w-40">{edition}</span>
+      <span className={`w-20 shrink-0 text-[13px] max-md:hidden ${e.kind === 'reading' ? 'text-ink-muted' : 'text-ink'}`}>{KIND_LABEL[e.kind]}</span>
+      <span className="w-[76px] shrink-0 max-md:hidden">{e.kind !== 'reading' && <StarRating rating={e.rating} size="sm" readonly />}</span>
+      <span className="flex w-6 shrink-0 justify-center max-md:hidden">{e.liked && <LikedHeart size={14} />}</span>
+      <span className="flex shrink-0">
+        <button type="button" onClick={onEdit} className="btn-icon btn-icon-sm" aria-label={`${e.title} 기록 고치기`}>
+          <Pencil size={14} strokeWidth={1.75} />
+        </button>
+        <button type="button" onClick={onRemove} className="btn-icon btn-icon-sm hover:text-seal max-md:hidden" aria-label={`${e.title} 기록 지우기`}>
+          <X size={15} strokeWidth={1.75} />
+        </button>
+      </span>
+    </li>
   );
 }
 
@@ -536,11 +397,11 @@ function EditForm({ entry, onClose, onSave, onDelete }: EditDialogProps & { entr
       <div className="flex items-center gap-4">
         <BookCover src={entry.cover} alt="" title={entry.title} className="w-14 shrink-0" />
         <div className="min-w-0">
-          <p className="truncate font-serif text-[18px] font-bold tracking-[-0.03em] text-ink">{entry.title}</p>
+          <p className="truncate text-[16px] font-semibold text-ink">{entry.title}</p>
           <p className="truncate text-[13px] text-ink-muted">
             {[entry.author, [entry.publisher, entry.volume].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
           </p>
-          <p className="mt-1"><KindTag entry={entry} /></p>
+          <p className="mt-0.5 text-[13px] text-ink-soft">{KIND_LABEL[entry.kind]}</p>
         </div>
       </div>
 

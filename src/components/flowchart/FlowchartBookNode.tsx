@@ -27,7 +27,7 @@ export function FlowchartBookNode({ data, type }: NodeProps<FlowchartBookNode>) 
   return (
     <div
       onClick={handleClick}
-      className={`group relative cursor-pointer transition-transform hover:-translate-y-0.5 ${isSide ? 'opacity-70' : ''}`}
+      className={`group relative cursor-pointer ${isSide ? 'opacity-70' : ''}`}
       style={{ width: 110 }}
     >
       <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
@@ -39,8 +39,8 @@ export function FlowchartBookNode({ data, type }: NodeProps<FlowchartBookNode>) 
         {data.coverImageUrl ? (
           <img src={data.coverImageUrl} alt={data.label} className="h-full w-full object-cover" />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[var(--color-cover)] px-2">
-            <span className="text-center font-serif text-[11px] font-bold leading-snug text-[var(--color-cover-ink)]">{data.label}</span>
+          <div className="flex h-full w-full items-center justify-center px-2">
+            <span className="text-center text-[11px] font-medium leading-snug text-ink">{data.label}</span>
           </div>
         )}
 
@@ -51,7 +51,7 @@ export function FlowchartBookNode({ data, type }: NodeProps<FlowchartBookNode>) 
         )}
 
         {data.isCompleted && (
-          <div className="absolute right-1.5 top-1.5 z-[2] flex h-4 w-4 items-center justify-center rounded-full bg-completed text-paper-raised shadow-sm">
+          <div className="absolute right-1.5 top-1.5 z-[2] flex h-4 w-4 items-center justify-center rounded-full bg-completed text-paper-raised">
             <Check size={10} strokeWidth={3.5} />
           </div>
         )}
