@@ -1,10 +1,3 @@
-/* Hallmark · shape: app screen · genre: editorial · theme: Ink (deal 3/3, seed personal-reading-diary-library-17bd·7dd30ef7·2026-10-26·r0) · redesign: full
- * nav: kept (top bar, five destinations, the current one underlined in teal) · signature: the reading ledger, ruled rows of books in progress with their page figures · states: loading, empty, error, full · ink: paper
- * axes: light/grotesk-sans/chromatic-teal · posture: restrained · contrast: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R (range), the cover grids stay grids because the covers are the material */
-/* Hallmark · dismissed 54 · SectionHeading renders the h2 that carries the section's aria-labelledby id; the linter reads the component name */
-/* Hallmark · dismissed 28a · the author portrait sits in a grid below the page head and filters, never the largest first paint */
-/* Hallmark · answered: book covers take --radius-cover (4px), not the theme's 12px photo radius: a 32px cover thumbnail at 12px reads as a pill */
 @import './styles/tokens.css';
 @import './styles/base.css' layer(base);
 
@@ -13,32 +6,6 @@
 @tailwind utilities;
 
 @layer base {
-  /* 이 앱에만 있는 토큰: 테마 블록에 없는 역할(흐린 글자, 입력칸 테두리, 오류, 표지) */
-  :root {
-    --color-faint: oklch(50% 0 0);
-    --color-rule-strong: oklch(80% 0.004 100);
-    --color-field-edge: oklch(60% 0 0);
-    --color-accent-edge: oklch(84% 0.06 190);
-    --color-error-ink: oklch(42% 0.16 27);
-    --color-error-soft: oklch(95.5% 0.025 27);
-    --color-cover: oklch(30% 0 0);
-    --color-cover-ink: oklch(96% 0.003 100);
-    --color-shade: oklch(16% 0 0 / 0.5);
-    --color-cloth-1: oklch(27% 0 0);
-    --color-cloth-2: oklch(33% 0 0);
-    --color-cloth-3: oklch(22% 0 0);
-    --color-cloth-4: oklch(38% 0 0);
-    --color-map-1: oklch(86% 0 0);
-    --color-map-2: oklch(74% 0 0);
-    --color-map-3: oklch(62% 0 0);
-    --color-map-4: oklch(48% 0 0);
-    --color-map-5: oklch(34% 0 0);
-    --color-map-empty: var(--color-paper-3);
-    --shadow-pop: 0 24px 48px oklch(20% 0 0 / 0.2);
-    --radius-control: 10px;
-    --radius-cover: 4px;
-  }
-
   html {
     @apply bg-paper;
     -webkit-text-size-adjust: 100%;
@@ -46,7 +13,7 @@
   }
 
   body {
-    @apply bg-paper font-sans text-ink-soft antialiased;
+    @apply bg-paper font-sans text-ink antialiased;
     word-break: keep-all;
     overflow-wrap: break-word;
     text-rendering: optimizeLegibility;
@@ -55,7 +22,9 @@
   h1,
   h2,
   h3 {
-    @apply text-ink;
+    @apply font-semibold tracking-[-0.02em] text-ink;
+    line-height: 1.25;
+    overflow-wrap: break-word;
   }
 
   :focus-visible {
@@ -74,18 +43,13 @@
 }
 
 @layer components {
-  /* 화면 폭을 그대로 쓰는 공통 좌우 여백 */
+  /* 공통 좌우 여백과 최대 폭 */
   .page-x {
-    @apply w-full px-4 sm:px-6 lg:px-10 2xl:px-14 3xl:px-20;
-  }
-
-  /* 로고: 먹으로 찍은 네모 한 칸 */
-  .seal-mark {
-    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-ink font-serif text-[16px] font-bold leading-none text-paper;
+    @apply mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8;
   }
 
   .btn {
-    @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-transparent px-3.5 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-55;
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-transparent px-3.5 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-55;
   }
   .btn-sm {
     @apply h-8 px-3 text-[13px] coarse:px-3.5 coarse:text-[14px];
@@ -99,10 +63,10 @@
     @apply h-11 px-5 text-[15px];
   }
   .btn-primary {
-    @apply border-ink bg-ink text-paper hover:border-ink-soft hover:bg-ink-soft active:bg-ink;
+    @apply border-ink bg-ink text-paper hover:border-ink-hover hover:bg-ink-hover active:bg-ink;
   }
   .btn-secondary {
-    @apply border-line bg-paper-sunken text-ink hover:border-line-strong hover:bg-paper-deep active:bg-paper-sunken;
+    @apply border-line bg-paper text-ink hover:border-line-strong hover:bg-paper-sunken active:bg-paper-deep;
   }
   .btn-ghost {
     @apply text-ink-muted hover:bg-paper-sunken hover:text-ink active:bg-paper-deep;
@@ -118,10 +82,10 @@
     @apply h-8 w-8 coarse:h-11 coarse:w-11;
   }
 
-  /* 입력칸 테두리는 바탕과 3:1 이상, 초점은 테두리를 바꾸지 않고 안쪽 외곽선으로 */
+  /* 초점은 테두리를 바꾸지 않고 안쪽 외곽선으로 */
   .field {
-    @apply block w-full rounded-control border bg-paper px-3 py-2.5 text-[15px] text-ink transition-colors placeholder:text-ink-faint hover:border-ink-muted disabled:cursor-not-allowed disabled:bg-paper-sunken disabled:text-ink-faint disabled:opacity-55;
-    border-color: var(--color-field-edge);
+    @apply block w-full rounded-control border bg-paper px-3 py-2.5 text-[15px] text-ink transition-colors placeholder:text-ink-faint hover:border-ink-faint disabled:cursor-not-allowed disabled:bg-paper-sunken disabled:text-ink-faint disabled:opacity-55;
+    border-color: var(--color-rule-strong);
   }
   .field:focus-visible {
     outline: 2px solid var(--color-focus);
@@ -129,138 +93,112 @@
   }
   /* 아이콘을 품은 검색칸: 감싼 상자가 입력칸 테두리를 진다 */
   .field-shell {
-    @apply rounded-control border bg-paper px-3 transition-colors hover:border-ink-muted;
-    border-color: var(--color-field-edge);
+    @apply rounded-control border bg-paper px-3 transition-colors hover:border-ink-faint;
+    border-color: var(--color-rule-strong);
   }
   .field-shell:focus-within {
     outline: 2px solid var(--color-focus);
     outline-offset: -1px;
   }
   .field-select {
-    @apply field appearance-none pr-9;
+    @apply field appearance-none pr-8;
     background-color: var(--color-paper);
-    background-image: linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
-      linear-gradient(135deg, var(--color-muted) 50%, transparent 50%);
-    background-position:
-      right 1.05rem center,
-      right 0.75rem center;
-    background-size:
-      5px 5px,
-      5px 5px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2371717a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
     background-repeat: no-repeat;
   }
   .field-label {
-    @apply mb-1.5 block text-[13px] font-semibold text-ink;
+    @apply mb-1.5 block text-[13px] font-medium text-ink;
   }
 
-  /* 쉬는 면은 평평하다: 옅은 회색 바탕과 머리카락 선, 그림자 없음 */
+  /* 카드: 흰 바탕과 머리카락 선, 그림자 없음 */
   .panel {
-    @apply rounded-card border border-line bg-paper-sunken;
+    @apply rounded-card border border-line bg-paper;
   }
 
-  /* 태그는 상태만 싣는다 */
-  .chip {
-    @apply inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2.5 py-0.5 text-[12.5px] font-semibold text-ink-soft coarse:min-h-8 coarse:px-3;
-  }
-
-  /* 상태 태그: 읽는 중은 옅은 청록, 다 읽음은 먹, 그 밖은 테두리만 */
-  .tag {
-    @apply inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-paper-deep px-2 py-0.5 text-[12px] font-semibold leading-[1.35] text-ink-soft;
-  }
-  .tag-in {
-    @apply bg-reading-light text-reading-dark;
-  }
-  .tag-on {
-    @apply bg-ink text-paper;
-  }
-  .tag-out {
-    @apply bg-transparent text-ink-muted ring-1 ring-inset ring-line-strong;
-  }
-
-  /* 줄친 목록: 먹 선 하나로 열고 머리카락 선으로 나눈다 */
-  .ruled {
-    @apply border-t border-ink;
-  }
-  .ruled > * {
-    @apply border-b border-line;
-  }
-
-  /* 쉬는 면: 옅은 회색과 머리카락 선 */
+  /* 보조 표면 */
   .well {
     @apply rounded-card border border-line bg-paper-sunken;
   }
 
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-control border border-line bg-paper px-2 py-0.5 text-[12.5px] text-ink-soft coarse:min-h-8 coarse:px-3;
+  }
+
+  /* 왼쪽 메뉴·필터의 한 줄: 고르면 옅은 회색 면과 진한 글자 */
+  .side-item {
+    @apply flex w-full items-center justify-between gap-3 rounded-control px-2.5 py-1.5 text-left text-[14px] text-ink-soft transition-colors hover:text-ink;
+  }
+  .side-item[aria-pressed='true'],
+  .side-item[aria-current='page'] {
+    @apply bg-paper-deep font-medium text-ink;
+  }
+
+  /* 목록 도구 줄의 작은 고르는 칸 */
+  .field-inline {
+    @apply h-9 w-auto min-w-0 py-0 pl-3 text-[13.5px] coarse:h-11;
+    border-color: var(--color-rule);
+  }
+
   .kbd {
-    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-line-strong bg-paper px-1 font-sans text-[11px] font-semibold text-ink-muted;
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-paper-deep px-1.5 font-sans text-[11px] font-medium text-ink-soft;
   }
 
   .link-quiet {
-    @apply font-semibold underline decoration-line-strong decoration-1 underline-offset-4 transition-colors hover:text-ink hover:decoration-reading;
+    @apply underline-offset-4 decoration-line-strong transition-colors hover:text-ink hover:underline;
   }
 
-  /* 표지: 머리카락 선 하나, 쉬는 동안 그림자 없음 */
+  /* 표지: 2:3으로 꽉 채우고 머리카락 선 하나만 두른다 */
   .book-cover {
-    @apply relative overflow-hidden rounded-cover bg-paper-deep;
+    @apply relative overflow-hidden rounded-cover;
+    background: var(--color-cover);
     container-type: inline-size;
     isolation: isolate;
-    outline: 1px solid var(--color-rule);
-    outline-offset: -1px;
-    transition: transform var(--dur-short) var(--ease-out);
   }
-  /*
-   * 표지·초상 타일(둘러보기, 내 책장, 작가의 작품)의 키보드 초점.
-   * 표지가 4px 들리는 것만으로는 어디에 있는지 알기 어려워 타일 전체에 초점 테두리를 두른다.
-   */
+  .book-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border: 1px solid rgb(24 24 27 / 0.1);
+    border-radius: inherit;
+    pointer-events: none;
+  }
   .tile {
     @apply block rounded-cover;
   }
   .tile:focus-visible {
     outline-offset: 5px;
   }
-  .group:hover .book-cover.lift,
-  .group:focus-visible .book-cover.lift {
-    transform: translateY(-4px);
+  .tile-title {
+    @apply text-[14px] font-medium leading-snug text-ink decoration-line-strong underline-offset-4 group-hover:underline group-focus-visible:underline;
+  }
+  .tile-meta {
+    @apply mt-0.5 truncate text-[13px] text-ink-muted;
   }
 
+  /* 표지가 없는 책: 회색 바탕에 제목과 저자 */
   .cover-fallback {
-    @apply absolute inset-0 flex flex-col bg-[var(--color-cover)];
-    padding: 13cqw 11cqw 11cqw 13cqw;
-    color: var(--color-cover-ink);
+    @apply absolute inset-0 flex flex-col;
+    padding: 12cqw 10cqw;
   }
   .cover-fallback-title {
-    @apply font-serif font-bold;
-    font-size: clamp(7px, 11.5cqw, 26px);
-    line-height: 1.25;
+    @apply font-semibold text-ink;
+    font-size: clamp(7px, 10.5cqw, 24px);
+    line-height: 1.35;
     letter-spacing: -0.02em;
     word-break: keep-all;
     overflow-wrap: anywhere;
   }
-  .cover-fallback-rule {
-    display: block;
-    width: 22%;
-    height: 1px;
-    margin: 9cqw 0 6cqw;
-    background: currentColor;
-    opacity: 0.55;
-  }
   .cover-fallback-author {
+    @apply text-ink-soft;
+    margin-top: 5cqw;
     font-size: clamp(6px, 7cqw, 14px);
     line-height: 1.35;
-    opacity: 0.82;
-  }
-  .cover-fallback-band {
-    position: absolute;
-    left: 13cqw;
-    right: 11cqw;
-    bottom: 11cqw;
-    height: 1px;
-    background: currentColor;
-    opacity: 0.3;
   }
   @container (max-width: 72px) {
     .cover-fallback-title,
-    .cover-fallback-author,
-    .cover-fallback-rule {
+    .cover-fallback-author {
       display: none;
     }
   }

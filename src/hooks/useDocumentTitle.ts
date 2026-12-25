@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-const SITE = '책장';
+const SITE = 'letterbookxd';
 
 export function useDocumentTitle(title?: string | null) {
   useEffect(() => {
