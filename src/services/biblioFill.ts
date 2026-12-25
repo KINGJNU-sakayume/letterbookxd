@@ -5,9 +5,9 @@
  */
 import type { CatalogData, DbEdition, DbWork } from '../catalog/model';
 import type { AdditionsState } from '../catalog/additions';
-import { chooseBiblio, type BiblioCandidate, type BiblioResult } from '../lifehub/bookEntry';
-import { LookupKeyMissingError, searchBooks } from './bookLookup';
-import { extractVolumeFromTitle } from './db';
+import type { BiblioResult, SeriesHint } from '../lifehub/bookEntry';
+import { BIBLIO_PAGE_SIZE, cachedSearch, searchBiblio, type BiblioSearch } from './biblioSearch';
+import { searchBooks } from './bookLookup';
 
 export type BiblioField = 'isbn' | 'page_count' | 'cover';
 
@@ -16,6 +16,8 @@ export interface BiblioTarget {
   work: DbWork;
   /** 빠진 것 */
   missing: BiblioField[];
+  /** 작품이 시리즈에 들어 있으면 */
+  series?: SeriesHint | null;
 }
 
 export function missingBiblio(e: Pick<DbEdition, 'isbn' | 'page_count' | 'cover_url'>): BiblioField[] {
@@ -29,9 +31,10 @@ export const BIBLIO_FIELD_LABEL: Record<BiblioField, string> = { isbn: 'ISBN', p
  * @param baseEditionIds 기반(번들·편집본)의 판본 id: 같은 id면 기반이 이겨 추가분 행은 보이지 않는다
  */
 export function biblioTargets(
-  catalog: Pick<CatalogData, 'works' | 'editions'>, additions: AdditionsState, baseEditionIds: Set<string>,
+  catalog: Pick<CatalogData, 'works' | 'editions' | 'series'>, additions: AdditionsState, baseEditionIds: Set<string>,
 ): { needed: BiblioTarget[]; orphans: DbEdition[] } {
   const works = new Map(catalog.works.map((w) => [w.id, w]));
+  const series = new Map(catalog.series.map((x) => [x.id, x]));
   const visible = new Map(catalog.editions.map((e) => [e.id, e]));
   const needed: BiblioTarget[] = [];
   const orphans: DbEdition[] = [];
@@ -41,7 +44,9 @@ export function biblioTargets(
     if (!edition) continue;
     const work = works.get(edition.work_id);
     if (!work) { orphans.push(edition); continue; }
-    if (r.meta.biblio === 'needed') needed.push({ edition, work, missing: missingBiblio(edition) });
+    if (r.meta.biblio !== 'needed') continue;
+    const inSeries = work.series_id ? series.get(work.series_id) : undefined;
+    needed.push({ edition, work, missing: missingBiblio(edition), series: inSeries ? { title: inSeries.title, order: work.series_order ?? null } : null });
   }
   const key = (t: BiblioTarget) => [t.work.title, t.edition.publisher, t.edition.volume_number.padStart(4, '0'), t.edition.id];
   needed.sort((a, b) => {
@@ -54,36 +59,25 @@ export function biblioTargets(
   return { needed, orphans };
 }
 
-const volumeOf = (c: BiblioCandidate) => c.volume || extractVolumeFromTitle(c.title);
-
 /**
- * 작품 제목마다 한 번 조회해 판본마다 고른다 (판본 id → 판정). 키가 없으면 남은 것 모두 no_key, 조회가 실패한 제목은 failed.
- * @param search 제목 → 후보 (기본: 국립중앙도서관 50건)
+ * 작품마다 제목으로 조회해 판본마다 고른다 (판본 id → 판정). 못 찾은 판본이 있고 시리즈에 들어 있으면 시리즈 제목으로도 찾는다.
+ * 키가 없으면 남은 것 모두 no_key, 조회가 실패한 것은 failed.
+ * @param search 제목·쪽 → 후보 (기본: 국립중앙도서관 50건씩)
  */
 export async function findBiblio(
   targets: BiblioTarget[],
-  search: (title: string) => Promise<BiblioCandidate[]> = (title) => searchBooks(title, { pageSize: 50 }),
+  search: BiblioSearch = (title, page) => searchBooks(title, { pageSize: BIBLIO_PAGE_SIZE, page }),
   onProgress?: (done: number, total: number) => void,
 ): Promise<Record<string, BiblioResult>> {
-  const byTitle = new Map<string, BiblioTarget[]>();
-  for (const t of targets) byTitle.set(t.work.title, [...(byTitle.get(t.work.title) ?? []), t]);
+  const byWork = new Map<string, BiblioTarget[]>();
+  for (const t of targets) byWork.set(t.work.id, [...(byWork.get(t.work.id) ?? []), t]);
+  const cached = cachedSearch(search);
   const out: Record<string, BiblioResult> = {};
   let done = 0;
-  let noKey = false;
-  for (const [title, group] of byTitle) {
-    if (noKey) {
-      for (const t of group) out[t.edition.id] = { kind: 'no_key' };
-      continue;
-    }
-    try {
-      const candidates = await search(title);
-      for (const t of group) {
-        out[t.edition.id] = chooseBiblio({ publisher: t.edition.publisher, volume: t.edition.volume_number }, title, candidates, volumeOf);
-      }
-    } catch (error) {
-      noKey = error instanceof LookupKeyMissingError;
-      for (const t of group) out[t.edition.id] = { kind: noKey ? 'no_key' : 'failed' };
-    }
+  for (const group of byWork.values()) {
+    const { work, series } = group[0];
+    const wants = group.map((t) => ({ id: t.edition.id, publisher: t.edition.publisher, volume: t.edition.volume_number }));
+    Object.assign(out, await searchBiblio(work.title, series ?? null, wants, cached));
     done += group.length;
     onProgress?.(done, targets.length);
   }

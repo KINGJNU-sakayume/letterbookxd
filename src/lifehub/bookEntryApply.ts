@@ -5,11 +5,11 @@
 import type { CatalogData, DbEdition } from '../catalog/model';
 import { additionKey } from '../catalog/additions';
 import { getAdditionsState, getCatalog, writeAdditions } from '../services/catalogSource';
-import { extractVolumeFromTitle } from '../services/db';
-import { getLookupKey, LookupKeyMissingError, searchBooks } from '../services/bookLookup';
+import { BIBLIO_PAGE_SIZE, searchBiblio } from '../services/biblioSearch';
+import { getLookupKey, searchBooks } from '../services/bookLookup';
 import { bestKakaoCover, KakaoKeyMissingError, lookupKakaoCover } from '../services/kakaoCover';
 import {
-  bookEntryPuts, chooseBiblio, isbnOwner, planBookEntry, planWorkId, withBiblio,
+  bookEntryPuts, isbnOwner, planBookEntry, planWorkId, withBiblio,
   type BiblioCandidate, type BiblioResult, type BookEntryIds, type BookEntryPlan, type PlanPicks,
 } from './bookEntry';
 import { deriveBookEntryIds } from './uuid5';
@@ -56,25 +56,22 @@ export interface BiblioLookup {
   coverMissing: boolean;
 }
 
-const volumeOf = (c: BiblioCandidate) => c.volume || extractVolumeFromTitle(c.title);
-
 /**
- * 새로 만드는 판본의 서지를 찾는다. 국립중앙도서관은 작품 제목으로 한 번만 묻고 판본마다 출판사·권으로 거른다.
+ * 새로 만드는 판본의 서지를 찾는다. 국립중앙도서관에 작품 제목으로 묻고, 못 찾은 판본이 있으면 시리즈 제목으로도 묻는다.
  * 키가 없거나 실패해도 던지지 않는다(등록은 막지 않음, 결정 5).
  */
 export async function lookupBiblio(p: BookEntryProposal, plan: BookEntryPlan, options: { fetcher?: typeof fetch } = {}): Promise<BiblioLookup> {
   const created = plan.editions.filter((e) => e.action.kind === 'create');
   const out: BiblioLookup = { results: {}, covers: {}, coverMissing: false };
   if (!created.length) return out;
-  let candidates: BiblioCandidate[];
-  try {
-    candidates = await searchBooks(p.work.title, { pageSize: 50, fetcher: options.fetcher });
-  } catch (error) {
-    const kind = error instanceof LookupKeyMissingError ? 'no_key' : 'failed';
-    for (const e of created) out.results[e.role] = { kind };
-    return out;
-  }
-  for (const e of created) out.results[e.role] = chooseBiblio({ publisher: e.publisher, volume: e.volume }, p.work.title, candidates, volumeOf);
+  const work = plan.work.kind === 'reuse' ? plan.work.row : null;
+  const seriesRow = plan.series && plan.series.kind !== 'choose' ? plan.series.row : null;
+  const title = seriesRow?.title ?? (work ? null : p.series?.title);
+  const series = title ? { title, order: (work ? work.series_order : p.series?.order) ?? null } : null;
+  out.results = await searchBiblio(
+    p.work.title, series, created.map((e) => ({ id: e.role, publisher: e.publisher, volume: e.volume })),
+    (q, page) => searchBooks(q, { pageSize: BIBLIO_PAGE_SIZE, page, fetcher: options.fetcher }),
+  );
   // 표지가 없는 후보는 카카오에서 (자동으로 고른 것만; 여럿 중 고르는 것은 고른 뒤에)
   for (const r of Object.values(out.results)) {
     if (r.kind !== 'auto' || r.pick.cover || !r.pick.isbn || out.covers[r.pick.isbn] !== undefined) continue;

@@ -10,7 +10,7 @@ import {
   selectDbForTests, resetDbForTests, setBundledCatalogLoader, setNowForTests, getCatalog, getCatalogOverride, getAdditionsState,
   writeAdditions, mutateCatalog, setSyncEnabled, runCatalogSyncPass, onAdditionsChanged, LookupKeyMissingError,
   applyBiblioFills, biblioTargets, findBiblio, missingBiblio, getBiblioSources, setAdditionBiblio, BiblioPanel,
-  coverTargets, applyCoverChanges,
+  coverTargets, applyCoverChanges, lookupBiblio, planFor, setLookupKey,
 } from '../.test-dist/app.js';
 import { createFakeSyncServer } from './fakeSyncServer.mjs';
 
@@ -235,4 +235,81 @@ test('표지 바꾸기 「다시 확인」은 추가분 판본도 대상이고, 
 test('BiblioPanel: 서버 렌더에서 깨지지 않는다 (불러오는 중)', () => {
   const html = renderToStaticMarkup(h(MemoryRouter, null, h(BiblioPanel)));
   assert.match(html, /불러오는 중/);
+});
+
+// --- 시리즈로 나뉜 책: 판본 권 번호가 시리즈 전체를 잇는다 (가상 시리즈 / 첫째 편 1·2권, 둘째 편 3·4권) ---
+const SERIES = { id: 's1', title: '가상 대하 시리즈', author: '가상작가', created_at: T0 };
+const seriesTarget = (id, title, order, volume) => ({
+  edition: edition(id, `w-${order}`, volume), work: work(`w-${order}`, title, { series_id: 's1', series_order: order }), missing: [],
+  series: { title: SERIES.title, order },
+});
+
+test('시리즈: 「시리즈 3: 둘째 편 1」은 3권으로 읽는다', async () => {
+  const r = await findBiblio([seriesTarget('v3', '둘째 편 이야기', 2, '3'), seriesTarget('v4', '둘째 편 이야기', 2, '4')], async () => [
+    cand('9780000000103', '가상 대하 시리즈 3: 둘째 편 이야기 1', ''),
+    cand('9780000000104', '가상 대하 시리즈. 4, 둘째 편 이야기 2', ''),
+  ]);
+  assert.equal(r.v3.kind, 'auto');
+  assert.equal(r.v3.pick.isbn, '9780000000103');
+  assert.equal(r.v4.pick.isbn, '9780000000104');
+});
+
+test('시리즈: 편 번호일 수도 있는 숫자는 자동으로 고르지 않고 묻는다', async () => {
+  // 둘째 편의 '2권'을 찾는데 「시리즈 2: 둘째 편 1」뿐: 2는 편 순서일 수 있다
+  const r = await findBiblio([seriesTarget('v2', '둘째 편 이야기', 2, '2')], async () => [cand('9780000000105', '가상 대하 시리즈 2: 둘째 편 이야기 1', '')]);
+  assert.equal(r.v2.kind, 'choose');
+});
+
+test('시리즈: 편 제목이 맞는 기존 규칙이 먼저다', async () => {
+  const r = await findBiblio([seriesTarget('v1', '첫째 편 이야기', 1, '1')], async () => [
+    cand('9780000000106', '가상 대하 시리즈 1: 첫째 편 이야기 1', ''), cand('9780000000107', '가상 대하 시리즈 1: 첫째 편 이야기 2', ''),
+  ]);
+  assert.equal(r.v1.kind, 'auto');
+  assert.equal(r.v1.pick.isbn, '9780000000106');
+});
+
+test('시리즈: 편 제목으로 못 찾으면 시리즈 제목으로 한 번만 묻고, 편 제목이 없는 후보는 소유자가 고른다', async () => {
+  const asked = [];
+  const r = await findBiblio([seriesTarget('v1', '첫째 편 이야기', 1, '1'), seriesTarget('v3', '둘째 편 이야기', 2, '3'), seriesTarget('v5', '셋째 편 이야기', 3, '5')], async (title, page) => {
+    asked.push(`${title}/${page}`);
+    if (title !== SERIES.title) return [];
+    if (page === 1) return [cand('9780000000111', SERIES.title, '1'), cand('9780000000199', `${SERIES.title} 1~6권 세트`, '')];
+    if (page === 2) return [cand('9780000000113', `${SERIES.title} 3`, '')];
+    return [];
+  });
+  assert.deepEqual(r.v1, { kind: 'choose', options: [cand('9780000000111', SERIES.title, '1')] });
+  assert.equal(r.v3.options[0].isbn, '9780000000113');
+  assert.equal(r.v5.kind, 'none');
+  assert.equal(new Set(asked).size, asked.length, '같은 조회를 되풀이하지 않는다');
+});
+
+test('시리즈 조회만 실패하면 찾은 것은 두고 못 찾은 것만 failed', async () => {
+  const r = await findBiblio([seriesTarget('v1', '첫째 편 이야기', 1, '1'), seriesTarget('v2', '첫째 편 이야기', 1, '2')], async (title) => {
+    if (title === SERIES.title) throw new Error('synthetic');
+    return [cand('9780000000121', '첫째 편 이야기 1', '1')];
+  });
+  assert.equal(r.v1.kind, 'auto');
+  assert.equal(r.v2.kind, 'failed');
+});
+
+test('biblioTargets: 작품의 시리즈 제목과 순서를 함께 준다', () => {
+  const w = work(W, '첫째 편 이야기', { series_id: 's1', series_order: 1 });
+  const e = edition(E1, W, '1');
+  const t = biblioTargets({ works: [w], editions: [e], series: [SERIES] }, { rows: [{ ...addEdition(e), key: `edition:${E1}`, updatedAt: T0 }], tombstones: [] }, new Set());
+  assert.deepEqual(t.needed[0].series, { title: SERIES.title, order: 1 });
+});
+
+test('책 등록의 서지 찾기도 시리즈 규칙을 쓴다', async () => {
+  await on(makeDevice('devA'));
+  await setLookupKey('synthetic-key');
+  const p = {
+    key: 'claude:fake-key-0002', hubId: '00000000-0000-4000-8000-000000000002', createdAt: T0,
+    work: { title: '둘째 편 이야기', author: '가상작가', genre: null, description: null, publishedYear: null },
+    series: { title: SERIES.title, order: 2, genre: null, description: null }, authorInfo: null,
+    editions: [{ publisher: '가상출판사', volume: '3' }],
+  };
+  const { plan } = await planFor(p);
+  const fetcher = async () => new Response(JSON.stringify({ docs: [{ EA_ISBN: '9780000000103', TITLE: '가상 대하 시리즈 3: 둘째 편 이야기 1', PUBLISHER: '가상출판사', TITLE_URL: KAKAO, PAGE: '320', VOL: '' }] }));
+  const r = await lookupBiblio(p, plan, { fetcher });
+  assert.deepEqual(Object.values(r.results).map((x) => x.kind), ['auto']);
 });

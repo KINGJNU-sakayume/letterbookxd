@@ -118,8 +118,8 @@ export function asIsbn(query: string): string | null {
   return /^(\d{13}|\d{9}[\dXx])$/.test(digits) ? digits.toUpperCase() : null;
 }
 
-export function buildNlkUrl(key: string, query: string, pageSize = 10): string {
-  const params = new URLSearchParams({ cert_key: key, result_style: 'json', page_no: '1', page_size: String(pageSize) });
+export function buildNlkUrl(key: string, query: string, pageSize = 10, page = 1): string {
+  const params = new URLSearchParams({ cert_key: key, result_style: 'json', page_no: String(page), page_size: String(pageSize) });
   const isbn = asIsbn(query);
   if (isbn) params.set('isbn', isbn);
   else params.set('title', query.trim());
@@ -131,7 +131,7 @@ export function buildNlkUrl(key: string, query: string, pageSize = 10): string {
 /** 제목 또는 ISBN으로 찾는다. 키는 인자로 주거나, 없으면 저장된 키를 쓴다. */
 export async function searchBooks(
   query: string,
-  options: { key?: string | null; fetcher?: typeof fetch; pageSize?: number } = {},
+  options: { key?: string | null; fetcher?: typeof fetch; pageSize?: number; page?: number } = {},
 ): Promise<BookCandidate[]> {
   const q = query.trim();
   if (!q) return [];
@@ -140,7 +140,7 @@ export async function searchBooks(
   const fetcher = options.fetcher ?? fetch;
   let res: Response;
   try {
-    res = await fetcher(buildNlkUrl(key, q, options.pageSize));
+    res = await fetcher(buildNlkUrl(key, q, options.pageSize, options.page));
   } catch {
     throw new LookupError('국립중앙도서관에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   }
