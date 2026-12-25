@@ -188,30 +188,61 @@ export type BiblioResult =
   | { kind: 'no_key' }
   | { kind: 'failed' };
 
+/** 작품이 속한 시리즈 (제목과 이 작품의 순서) */
+export interface SeriesHint { title: string; order: number | null }
+
+const isSetTitle = (title: string) => /세트|\d\s*[~∼～]\s*\d/.test(title);
+
+/** 「시리즈 제목 3: 편 제목 1」에서 시리즈 제목 바로 뒤의 숫자(3). 없으면 ''. */
+export function volumeAfterSeries(title: string, seriesTitle: string): string {
+  const letters = [...normalizeTitle(seriesTitle)];
+  if (!letters.length) return '';
+  const gap = '[^\\p{L}\\p{N}]*';
+  const m = title.normalize('NFKC').toLowerCase().match(new RegExp(`${letters.join(gap)}${gap}(?:제\\s*)?(\\d+)`, 'u'));
+  return m ? String(Number(m[1])) : '';
+}
+
 /**
- * 한 판본의 후보 고르기: 출판사(정규화 포함 관계) · 권 · 제목(후보 제목이 작품 제목을 포함)이 모두 맞는 것만.
+ * 한 판본의 후보 고르기: 출판사(정규화 포함 관계)가 맞는 것 중에서 차례로
+ * 1. 권 · 제목(후보 제목이 작품 제목을 포함)이 모두 맞는 것.
+ * 2. 시리즈: 제목은 맞고 권이 시리즈 제목 뒤 숫자인 것 (「시리즈 3: 둘째 편 1」 = 3권). 그 숫자가 작품의 시리즈 순서와
+ *    같으면 권이 아니라 편 번호일 수 있어 자동으로 고르지 않는다.
+ * 3. 시리즈: 작품 제목은 없고 시리즈 제목과 권만 맞는 것. 어느 편인지 확인할 수 없어 늘 소유자가 고른다.
  * @param volumeOf 후보 권 (`c.volume || 제목에서 뽑은 권`)
  */
 export function chooseBiblio(
   edition: { publisher: string; volume: string }, workTitle: string, candidates: BiblioCandidate[], volumeOf: (c: BiblioCandidate) => string,
+  series?: SeriesHint | null,
 ): BiblioResult {
   const pub = normalizeTitle(edition.publisher);
   const title = normalizeTitle(workTitle);
   const seen = new Set<string>();
-  const hits = candidates.filter((c) => {
+  const list = candidates.filter((c) => {
     const cp = normalizeTitle(c.publisher);
     if (!cp || !pub || !(cp.includes(pub) || pub.includes(cp))) return false;
-    const v = volumeOf(c);
-    if (!(sameVolume(v, edition.volume) || (isOne(v) && isOne(edition.volume)))) return false;
-    if (!normalizeTitle(c.title).includes(title)) return false;
     const key = c.isbn || c.title;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  if (hits.length === 1) return { kind: 'auto', pick: hits[0] };
-  if (hits.length > 1) return { kind: 'choose', options: hits };
-  return { kind: 'none' };
+  const volumeFits = (v: string) => sameVolume(v, edition.volume) || (isOne(v) && isOne(edition.volume));
+  const hasTitle = (c: BiblioCandidate) => normalizeTitle(c.title).includes(title);
+  const result = (hits: BiblioCandidate[], auto: boolean): BiblioResult | null => {
+    if (!hits.length) return null;
+    return auto && hits.length === 1 ? { kind: 'auto', pick: hits[0] } : { kind: 'choose', options: hits };
+  };
+
+  const exact = result(list.filter((c) => hasTitle(c) && volumeFits(volumeOf(c))), true);
+  if (exact) return exact;
+  const seriesTitle = normalizeTitle(series?.title ?? '');
+  if (!series || !seriesTitle || !edition.volume) return { kind: 'none' };
+
+  const inSeries = list.filter((c) => normalizeTitle(c.title).includes(seriesTitle) && !isSetTitle(c.title));
+  const numbered = inSeries.filter((c) => hasTitle(c) && sameVolume(volumeAfterSeries(c.title, series.title), edition.volume));
+  const maybeOrder = series.order === null || sameVolume(String(series.order), edition.volume);
+  return result(numbered, !maybeOrder)
+    ?? result(inSeries.filter((c) => !hasTitle(c) && sameVolume(volumeAfterSeries(c.title, series.title) || volumeOf(c), edition.volume)), false)
+    ?? { kind: 'none' };
 }
 
 /** 서지 고른 결과를 판본 행에 넣는다 (표지는 따로 받은 것이 있으면 그것) */

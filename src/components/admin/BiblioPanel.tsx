@@ -6,6 +6,7 @@ import {
   applyBiblioFills, BIBLIO_FIELD_LABEL, biblioTargets, findBiblio, type BiblioFill, type BiblioTarget,
 } from '../../services/biblioFill';
 import { isbnOwner, type BiblioCandidate, type BiblioResult } from '../../lifehub/bookEntry';
+import { asIsbn, searchBooks } from '../../services/bookLookup';
 import { bestKakaoCover, KakaoKeyMissingError, lookupKakaoCover } from '../../services/kakaoCover';
 import { useCatalogStore } from '../../store/catalogStore';
 import { toast } from '../../store/toastStore';
@@ -35,6 +36,18 @@ const candidateLine = (c: BiblioCandidate) =>
 
 function Chip({ warn, children }: { warn?: boolean; children: string }) {
   return <span className={`shrink-0 rounded bg-paper-sunken px-1.5 py-0.5 text-[12px] ${warn ? 'text-seal' : 'text-ink-muted'}`}>{children}</span>;
+}
+
+/** 자동으로 못 고른 판본: 책 뒤표지의 ISBN으로 직접 찾기 */
+function IsbnForm({ label, disabled, onFind }: { label: string; disabled: boolean; onFind: (isbn: string) => void }) {
+  const [value, setValue] = useState('');
+  const isbn = asIsbn(value);
+  return (
+    <form className="ml-[52px] flex gap-2" onSubmit={(e) => { e.preventDefault(); if (isbn && !disabled) onFind(isbn); }}>
+      <input className="field min-w-0 max-w-[220px] flex-1" value={value} onChange={(e) => setValue(e.target.value)} placeholder="ISBN으로 찾기" aria-label={`${label} ISBN`} inputMode="numeric" />
+      <button type="submit" className="btn btn-secondary btn-sm shrink-0" disabled={disabled || !isbn}>찾기</button>
+    </form>
+  );
 }
 
 /**
@@ -89,6 +102,20 @@ export function BiblioPanel() {
 
   function choose(id: string, pick: BiblioCandidate) {
     setFound((f) => ({ ...f, [id]: withPick(f[id].result, pick) }));
+  }
+
+  async function findByIsbn(id: string, isbn: string) {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const hit = (await searchBooks(isbn)).find((c) => c.isbn === isbn) ?? null;
+      if (hit) setFound((f) => ({ ...f, [id]: withPick({ kind: 'auto', pick: hit }, hit) }));
+      else setStatus({ type: 'error', text: `국립중앙도서관에 ISBN ${isbn}인 책이 없어요. 번호를 다시 확인해 주세요.` });
+    } catch (err) {
+      setStatus({ type: 'error', text: err instanceof Error ? err.message : '찾지 못했습니다.' });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function apply() {
@@ -203,6 +230,7 @@ export function BiblioPanel() {
                     ))}
                   </fieldset>
                 )}
+                {hasKey && f && !f.pick && <IsbnForm label={label} disabled={running || busy} onFind={(isbn) => void findByIsbn(t.edition.id, isbn)} />}
               </li>
             );
           })}
