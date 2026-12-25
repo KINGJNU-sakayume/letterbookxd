@@ -13,7 +13,7 @@ interface ProgressDialogProps {
   onClose: () => void;
 }
 
-/** 책장에서 바로 쪽수를 적거나 완독으로 넘긴다 */
+/** 둘러보기와 내 책장에서 바로 쪽수를 적거나 완독으로 넘긴다 */
 export function ProgressDialog({ item, onClose }: ProgressDialogProps) {
   return (
     <Dialog
@@ -97,7 +97,7 @@ function ProgressForm({ item, onClose }: { item: ReadingItem; onClose: () => voi
           value={value}
           onChange={(e) => setValue(e.target.value)}
           aria-invalid={invalid}
-          className={`field tnum h-12 w-32 text-[20px] font-semibold ${invalid ? 'border-seal focus:border-seal focus:ring-seal' : ''}`}
+          className={`field tnum h-12 w-32 text-[20px] font-semibold ${invalid ? 'border-seal' : ''}`}
         />
         <span className="tnum text-[15px] text-ink-muted">{total ? `/ ${total}쪽` : '쪽'}</span>
         <div className="ml-auto flex gap-1">
@@ -115,14 +115,14 @@ function ProgressForm({ item, onClose }: { item: ReadingItem; onClose: () => voi
         <div className="mt-5">
           <div className="mb-1.5 flex justify-between text-[12.5px] text-ink-muted">
             <span>진행</span>
-            <span className="tnum font-semibold text-reading">{pct}%</span>
+            <span className="tnum font-medium text-ink">{pct}%</span>
           </div>
           <ProgressBar value={pct} label="읽은 비율" />
         </div>
       )}
 
       <div className="-mx-6 -mb-4 mt-6 flex flex-wrap items-center gap-2 border-t border-line-soft bg-paper px-6 py-3.5">
-        <button type="button" onClick={() => void markComplete()} disabled={busy !== null} className="btn btn-ghost -ml-2 text-completed-dark hover:text-completed-dark">
+        <button type="button" onClick={() => void markComplete()} disabled={busy !== null} className="btn btn-ghost -ml-2 text-ink">
           {busy === 'complete' ? '옮기는 중' : '다 읽었어요'}
         </button>
         <div className="ml-auto flex gap-2">

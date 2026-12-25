@@ -58,7 +58,7 @@ export function FlowchartModal({ nodes, edges, setCompletionLogs, works, title =
   );
 
   const styledEdges = useMemo(
-    () => edges.map(e => ({ ...e, style: { stroke: 'var(--color-field-edge)', strokeWidth: 1.5 }, labelStyle: { fontSize: 11, fill: 'var(--color-muted)' } })),
+    () => edges.map(e => ({ ...e, style: { stroke: 'var(--color-star-empty)', strokeWidth: 1.5 }, labelStyle: { fontSize: 11, fill: 'var(--color-muted)' } })),
     [edges]
   );
 
@@ -98,10 +98,10 @@ export function FlowchartModal({ nodes, edges, setCompletionLogs, works, title =
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="animate-rise relative flex h-full max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-lg border border-line bg-paper-raised shadow-pop"
+        className="animate-rise relative flex h-full max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-card border border-line bg-paper-raised shadow-pop"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line-soft px-5 py-3.5">
-          <h2 className="font-serif text-[19px] font-bold text-ink">{title}</h2>
+          <h2 className="text-[16px]">{title}</h2>
           <button type="button" onClick={onClose} className="btn-icon -mr-2" aria-label="닫기" autoFocus>
             <X size={18} />
           </button>
@@ -129,7 +129,7 @@ export function FlowchartModal({ nodes, edges, setCompletionLogs, works, title =
 
         <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-soft px-5 py-3 text-[12.5px] text-ink-muted">
           <span className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-completed" aria-hidden /> 읽은 책 (초록 테두리)
+            <span className="h-3 w-3 rounded-full bg-completed" aria-hidden /> 읽은 책 (진한 테두리)
           </span>
           <span className="flex items-center gap-2">
             <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-paper">입문 추천</span>

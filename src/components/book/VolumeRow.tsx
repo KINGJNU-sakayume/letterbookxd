@@ -1,35 +1,28 @@
 import { useState, type FormEvent } from 'react';
 import { StarRating } from '../ui/StarRating';
 import { LikeButton } from '../ui/LikeButton';
-import { ProgressBar } from '../ui/ProgressBar';
 import { useConfirm } from '../ui/confirm';
 import { useLogStore } from '../../store/logStore';
 import type { Volume } from '../../types';
-import { progressPercent } from '../../utils/format';
+import { volumeLabel } from '../../utils/format';
 import { READING_STATE_LABEL, type ReadingState } from '../../utils/readingState';
 
 interface VolumeRowProps {
   volume: Volume;
-  /** 권 표시 ('상', '1' …). 한 권짜리는 비워 둔다 */
+  /** 권 표시 ('상', '1' …) */
   volumeMark?: string;
-  label?: string;
+  /** 조작부의 접근성 이름에 쓰는 전체 이름 */
+  label: string;
   workId: string;
   editionSetId: string;
   isSingleVolume?: boolean;
   totalPages?: number;
-  /** 로그인한 사람만 기록을 바꿀 수 있다 */
-  canEdit?: boolean;
 }
 
-const STATE_STYLE: Record<ReadingState, string> = {
-  unread: 'bg-paper-raised text-ink ring-1 ring-inset ring-line-strong',
-  reading: 'bg-reading-light text-reading-dark',
-  completed: 'bg-completed text-paper-raised',
-};
+const STATES: ReadingState[] = ['unread', 'reading', 'completed'];
 
-export function VolumeRow({
-  volume, volumeMark, label, workId, editionSetId, isSingleVolume = false, totalPages, canEdit = true,
-}: VolumeRowProps) {
+/** 한 권의 한 줄: 권·쪽수, 읽기 상태, 그리고 완독이면 별점, 읽는 중이면 지금 쪽 */
+export function VolumeRow({ volume, volumeMark, label, workId, editionSetId, isSingleVolume = false, totalPages }: VolumeRowProps) {
   const { getVolumeLog, upsertVolumeLog } = useLogStore();
   const confirm = useConfirm();
   const log = getVolumeLog(volume.id);
@@ -93,83 +86,57 @@ export function VolumeRow({
     });
   }
 
-  const progress = progressPercent(currentPage, totalPages);
+  const name = isSingleVolume ? '한 권' : volumeLabel(volumeMark) || `${volume.volumeNumber}권`;
 
   return (
-    <li className="py-3.5">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-56 items-center gap-3.5">
-          {!isSingleVolume && (
-            <span className="tnum flex h-9 min-w-9 shrink-0 items-center justify-center font-serif text-[22px] font-bold tracking-[-0.03em] text-ink">
-              {volumeMark || volume.volumeNumber}
-            </span>
-          )}
-          <div className="min-w-0">
-            <p className="truncate text-[15px] font-semibold text-ink">{label ?? volume.title}</p>
-            {totalPages ? <p className="tnum text-[12.5px] text-ink-muted">{totalPages.toLocaleString()}쪽</p> : null}
-          </div>
-        </div>
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2.5 py-3">
+      <p className="tnum min-w-0 flex-1 basis-28 truncate text-[14px] text-ink">
+        {name}
+        {totalPages ? ` · ${totalPages.toLocaleString()}쪽` : ''}
+      </p>
 
-        {/* 좁은 화면: 읽기 상태 세 칸을 한 줄 가득 펴고, 진행률·별점은 그 아래 줄에 둔다 */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
-          {isReading && (
-            <div className="flex w-36 items-center gap-2 max-sm:order-last max-sm:w-full" title={currentPage ? `${currentPage}쪽까지 읽음` : undefined}>
-              {progress !== null ? (
-                <>
-                  <ProgressBar value={progress} className="flex-1" label={`${label ?? volume.title} 읽은 비율`} />
-                  <span className="tnum w-10 text-right text-[13px] font-bold text-reading">{progress}%</span>
-                </>
-              ) : (
-                <span className="text-[12.5px] text-ink-muted">쪽수 미입력</span>
-              )}
-            </div>
-          )}
-          {isCompleted && (
-            <div className="flex items-center gap-1 max-sm:order-last max-sm:w-full max-sm:justify-between">
-              <StarRating rating={rating} onChange={canEdit ? handleRating : undefined} readonly={!canEdit} size="sm" label={`${label ?? volume.title} 별점`} />
-              <LikeButton liked={liked} onToggle={canEdit ? handleLiked : undefined} compact />
-            </div>
-          )}
-
-          {canEdit ? (
-            <div role="group" aria-label="읽기 상태" className="flex items-center gap-0.5 rounded-control bg-paper-sunken p-[3px] max-sm:w-full">
-              {(['unread', 'reading', 'completed'] as ReadingState[]).map((state) => {
-                const active = readingState === state;
-                return (
-                  <button
-                    key={state}
-                    type="button"
-                    onClick={() => void setReadingState(state)}
-                    aria-pressed={active}
-                    className={`h-7 rounded-[4px] px-2.5 text-[12.5px] font-medium transition-colors max-sm:flex-1 coarse:h-[38px] coarse:px-3.5 coarse:text-[14px] ${
-                      active ? STATE_STYLE[state] : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {READING_STATE_LABEL[state]}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            readingState !== 'unread' && (
-              <span className={`tag ${isReading ? 'tag-in' : 'tag-on'}`}>
-                {READING_STATE_LABEL[readingState]}
-              </span>
-            )
-          )}
-        </div>
+      <div role="group" aria-label={`${label} 읽기 상태`} className="flex shrink-0 max-sm:w-full">
+        {STATES.map((state) => {
+          const active = readingState === state;
+          return (
+            <button
+              key={state}
+              type="button"
+              onClick={() => void setReadingState(state)}
+              aria-pressed={active}
+              className={`relative -ml-px h-8 border px-3 text-[13px] transition-colors first:ml-0 first:rounded-l-control last:rounded-r-control focus-visible:z-20 max-sm:flex-1 coarse:h-11 coarse:text-[14px] ${
+                !active
+                  ? 'border-line text-ink-muted hover:bg-paper-sunken hover:text-ink'
+                  : state === 'unread'
+                    ? 'z-10 border-ink-faint font-medium text-ink'
+                    : 'z-10 border-ink bg-ink font-medium text-paper'
+              }`}
+            >
+              {READING_STATE_LABEL[state]}
+            </button>
+          );
+        })}
       </div>
 
-      {isReading && canEdit && (
-        <PageForm key={currentPage ?? 'none'} volumeId={volume.id} workId={workId} editionSetId={editionSetId} initialPage={currentPage} totalPages={totalPages} />
-      )}
+      <div className={`flex w-[236px] shrink-0 items-center max-sm:w-full ${readingState === 'unread' ? 'max-sm:hidden' : ''}`}>
+        {isCompleted && (
+          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between">
+            <StarRating rating={rating} onChange={handleRating} size="sm" label={`${label} 별점`} />
+            <LikeButton liked={liked} onToggle={handleLiked} compact />
+          </div>
+        )}
+        {isReading && (
+          <PageForm key={currentPage ?? 'none'} label={label} volumeId={volume.id} workId={workId} editionSetId={editionSetId} initialPage={currentPage} totalPages={totalPages} />
+        )}
+      </div>
     </li>
   );
 }
 
 function PageForm({
-  volumeId, workId, editionSetId, initialPage, totalPages,
+  label, volumeId, workId, editionSetId, initialPage, totalPages,
 }: {
+  label: string;
   volumeId: string;
   workId: string;
   editionSetId: string;
@@ -204,14 +171,8 @@ function PageForm({
   }
 
   return (
-    <form
-      onSubmit={save}
-      className="animate-fade-in well mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
-    >
-      <label htmlFor={`page-${volumeId}`} className="text-[13px] font-semibold text-ink">
-        지금 읽는 쪽
-      </label>
-      <div className="flex items-center gap-2">
+    <form onSubmit={save} className="flex w-full flex-wrap items-center gap-2">
+      <div className="field-shell flex h-8 min-w-0 flex-1 items-center gap-1 border-line px-2.5 text-[13px] coarse:h-11">
         <input
           id={`page-${volumeId}`}
           type="number"
@@ -220,15 +181,22 @@ function PageForm({
           max={totalPages}
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          aria-label={`${label} 지금 읽는 쪽`}
           aria-invalid={invalid}
-          className={`field tnum h-8 w-24 py-0 text-[14px] coarse:h-11 coarse:text-[16px] ${invalid ? 'border-seal focus:border-seal focus:ring-seal' : ''}`}
+          aria-describedby={invalid ? `page-${volumeId}-error` : undefined}
+          placeholder="쪽"
+          className="tnum h-full w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-ink-faint coarse:text-[16px]"
         />
-        <span className="tnum text-[13px] text-ink-muted">{totalPages ? `/ ${totalPages}쪽` : '쪽'}</span>
+        <span className="tnum shrink-0 text-ink-muted">{totalPages ? `/ ${totalPages}쪽` : '쪽'}</span>
       </div>
-      {invalid && <span className="text-[12.5px] text-seal">{totalPages ? `0~${totalPages} 사이로 적어 주세요` : '0 이상으로 적어 주세요'}</span>}
-      <button type="submit" disabled={saving || value === '' || invalid} className="btn btn-primary btn-sm ml-auto">
-        {saving ? '저장 중' : '기록'}
+      <button type="submit" disabled={saving || value === '' || invalid} className="btn btn-primary btn-sm">
+        {saving ? '저장 중' : '저장'}
       </button>
+      {invalid && (
+        <span id={`page-${volumeId}-error`} role="alert" className="basis-full text-[12.5px] text-seal">
+          {totalPages ? `0~${totalPages} 사이로 적어 주세요` : '0 이상으로 적어 주세요'}
+        </span>
+      )}
     </form>
   );
 }

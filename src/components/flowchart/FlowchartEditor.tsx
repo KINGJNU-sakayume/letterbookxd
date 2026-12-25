@@ -300,7 +300,7 @@ export function FlowchartEditor() {
         <div className="flex-1 relative" ref={reactFlowWrapper}>
           {!selectedAuthor && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-              <p className="font-serif text-[15px] text-ink-muted">작가를 고르면 읽기 순서를 그릴 수 있습니다.</p>
+              <p className="text-[15px] text-ink-muted">작가를 고르면 읽기 순서를 그릴 수 있습니다.</p>
             </div>
           )}
           <ReactFlow

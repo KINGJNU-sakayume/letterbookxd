@@ -63,8 +63,8 @@ export function LifeHubSection({ reviewPanel }: { reviewPanel?: ReactNode }) {
   const note = message && <p className="text-[13px] text-ink-muted">{message}</p>;
 
   return (
-    <section id={LIFE_HUB_SECTION_ID} aria-labelledby="life-hub-title" className="mt-12 scroll-mt-20">
-      <SectionHeading id="life-hub-title" title="Life Hub" />
+    <section id={LIFE_HUB_SECTION_ID} aria-labelledby="life-hub-title" className="panel mt-4 scroll-mt-20 p-5">
+      <SectionHeading plain id="life-hub-title" title="Life Hub" />
 
       {view.kind === 'A' && <ConnectBlock note={note} />}
 

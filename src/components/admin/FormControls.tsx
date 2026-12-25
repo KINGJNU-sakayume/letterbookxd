@@ -61,7 +61,7 @@ export function TextArea({ label, name, value, onChange, placeholder, rows, hint
         onChange={onChange}
         placeholder={placeholder}
         rows={rows ?? 4}
-        className="field min-h-[112px] resize-y font-serif text-[15.5px] leading-[1.8]"
+        className="field min-h-[112px] resize-y text-[15.5px] leading-[1.8]"
       />
       {hint && <p className="mt-1.5 text-[12.5px] text-ink-muted">{hint}</p>}
     </div>
@@ -109,9 +109,9 @@ export function StatusDisplay({ status }: { status: StatusMsg | null }) {
 /** 폼 제목과 짧은 설명 */
 export function FormHeader({ title, description }: { title: string; description?: string }) {
   return (
-    <div className="mb-6 border-b border-line pb-4">
-      <h2 className="font-serif text-[22px] font-bold text-ink">{title}</h2>
-      {description && <p className="mt-1 text-[14px] text-ink-muted">{description}</p>}
+    <div className="mb-5">
+      <h2 className="text-[18px]">{title}</h2>
+      {description && <p className="mt-1 text-[13.5px] text-ink-muted">{description}</p>}
     </div>
   );
 }

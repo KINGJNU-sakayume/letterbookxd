@@ -16,7 +16,7 @@ export function FlowchartEditorBookNode({ data, type, selected }: NodeProps<Edit
 
   return (
     <div
-      className={`relative ${isSide ? 'opacity-70' : ''} ${selected ? 'rounded-[3px] ring-2 ring-ink-soft ring-offset-2 ring-offset-paper' : ''}`}
+      className={`relative ${isSide ? 'opacity-70' : ''} ${selected ? 'rounded-cover ring-2 ring-ink-soft ring-offset-2 ring-offset-paper' : ''}`}
       style={{ width: 110 }}
     >
       <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
@@ -30,8 +30,8 @@ export function FlowchartEditorBookNode({ data, type, selected }: NodeProps<Edit
             className="w-full h-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[var(--color-cover)] px-2">
-            <span className="text-center font-serif text-[11px] font-bold leading-snug text-[var(--color-cover-ink)]">{data.label as string}</span>
+          <div className="flex h-full w-full items-center justify-center px-2">
+            <span className="text-center text-[11px] font-medium leading-snug text-ink">{data.label as string}</span>
           </div>
         )}
 

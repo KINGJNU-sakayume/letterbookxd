@@ -77,7 +77,7 @@ export function FlowchartSidebar({ nodes, edges, setCompletionLogs, onExpand }: 
   return (
     <section aria-labelledby="reading-order-heading" className="panel p-5">
       <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h2 id="reading-order-heading" className="font-serif text-[19px] font-bold text-ink">
+        <h2 id="reading-order-heading" className="text-[16px]">
           읽기 순서
         </h2>
         <button type="button" onClick={onExpand} className="shrink-0 text-[13px] text-ink-muted transition-colors hover:text-ink">
@@ -117,7 +117,7 @@ export function FlowchartSidebar({ nodes, edges, setCompletionLogs, onExpand }: 
                 {isCompleted && <Check size={10} strokeWidth={3.5} />}
               </span>
               <div className={`min-w-0 flex-1 ${isLast ? '' : 'pb-4'}`}>
-                {edgeLabel && <p className="mb-0.5 text-[12px] italic text-ink-faint">{edgeLabel}</p>}
+                {edgeLabel && <p className="mb-0.5 text-[12px] text-ink-faint">{edgeLabel}</p>}
                 <Link
                   to={`/book/${node.data.workId}`}
                   className={`block truncate text-[14px] decoration-line-strong underline-offset-4 hover:underline ${

@@ -8,7 +8,7 @@ import {
 import {
   getLookupKey, LookupKeyMissingError, NLK_KEY_GUIDE_URL, searchBooks, setLookupKey, type BookCandidate,
 } from '../services/bookLookup';
-import { CatalogEditBar } from '../components/admin/CatalogEditBar';
+import { CatalogEditActions, CatalogNotes } from '../components/admin/CatalogEditBar';
 import { getAdditionWorkSources, getCatalog } from '../services/catalogSource';
 import { findDuplicateSuspects, type DuplicateSuspects } from '../catalog/additions';
 import { BiblioPanel } from '../components/admin/BiblioPanel';
@@ -72,37 +72,23 @@ export function AdminPage() {
 
   return (
     <Page>
-      <PageHeader
-        title="서가 관리"
-        description="작품, 판본, 작가, 시리즈와 읽기 순서를 고칩니다. 수정은 이 기기에 편집본으로 쌓이고, JSON으로 내보내 커밋하면 배포됩니다."
-      />
-      <CatalogEditBar />
+      <PageHeader title="서가 관리" actions={<CatalogEditActions />} />
+      <CatalogNotes className="-mt-2 mb-6" />
 
-      <div className="lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[200px_minmax(0,1fr)] 2xl:gap-16">
-        <nav aria-label="관리 메뉴" className="hidden lg:block">
-          <ul className="sticky top-24 space-y-0.5">
-            {TABS.map((t) => {
-              const active = t.value === tab;
-              return (
-                <li key={t.value}>
-                  <button
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => select(t.value)}
-                    className={`relative w-full py-[7px] pl-3 text-left text-[14.5px] transition-colors ${
-                      active ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    <span aria-hidden className={`absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full ${active ? 'bg-ink' : 'bg-transparent'}`} />
-                    {t.label}
-                  </button>
-                </li>
-              );
-            })}
+      <div className="border-line lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:border-t">
+        <nav aria-label="관리 메뉴" className="hidden border-r border-line lg:block">
+          <ul className="sticky top-14 space-y-0.5 pb-8 pr-5 pt-5">
+            {TABS.map((t) => (
+              <li key={t.value}>
+                <button type="button" aria-current={t.value === tab ? 'page' : undefined} onClick={() => select(t.value)} className="side-item">
+                  {t.label}
+                </button>
+              </li>
+            ))}
           </ul>
         </nav>
 
-        <div className="min-w-0">
+        <div className="min-w-0 lg:pl-6 lg:pt-6">
           <Tabs label="관리 메뉴" className="mb-6 lg:hidden" value={tab} onChange={select} items={TABS.map((t) => ({ value: t.value, label: t.label }))} />
           {tab === 'flowchart' ? (
             <>
@@ -133,12 +119,12 @@ export function AdminPage() {
 
 function FormLayout({ fields, aside, footer }: { fields: ReactNode; aside?: ReactNode; footer: ReactNode }) {
   return (
-    <div className="grid gap-x-12 gap-y-8 2xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid gap-x-12 gap-y-8 xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0 max-w-4xl space-y-5">
         {fields}
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">{footer}</div>
       </div>
-      {aside && <aside className="min-w-0 2xl:sticky 2xl:top-24 2xl:self-start">{aside}</aside>}
+      {aside && <aside className="min-w-0 xl:sticky xl:top-24 xl:self-start">{aside}</aside>}
     </div>
   );
 }
@@ -161,6 +147,7 @@ interface ManageWork {
   editions: { id: string }[];
   /** 추가분 작품이면 출처 (기반 작품은 없음) */
   source?: 'life_hub' | 'admin';
+  cover: string | null;
 }
 
 const SOURCE_CHIP: Record<'life_hub' | 'admin', { label: string; title: string }> = {
@@ -175,8 +162,8 @@ function DuplicateLine({ duplicates, works }: { duplicates: DuplicateSuspects; w
   // 판본 id → 그 판본이 붙은 작품 제목
   const workOfEdition = new Map(works.flatMap((w) => w.editions.map((e) => [e.id, w.title] as const)));
   return (
-    <details className="rounded-control border border-line bg-paper-sunken px-4 py-3 text-[13.5px] text-ink-soft">
-      <summary className="cursor-pointer font-semibold text-ink">중복 의심 {total}</summary>
+    <details className="well px-4 py-2.5 text-[13.5px] text-ink-soft">
+      <summary className="cursor-pointer font-medium text-ink">중복 의심 {total}</summary>
       <p className="mt-2 text-[12.5px] text-ink-muted">
         제목·작가가 같은 작품이나 ISBN이 같은 판본입니다. 같은 책이면 하나를 지우거나 그대로 두세요. 자동으로 합치지 않습니다.
       </p>
@@ -210,15 +197,19 @@ function ManageLibraryPanel() {
     try {
       const [all, sources, catalog] = await Promise.all([fetchAllWorks(), getAdditionWorkSources(), getCatalog()]);
       setDuplicates(findDuplicateSuspects(catalog));
-      const rows = await Promise.all(all.map(async (w) => ({
+      const rows = await Promise.all(all.map(async (w) => {
+        const editions = await fetchEditionsByWorkId(w.id);
+        return {
         id: w.id,
         title: w.title,
         author: w.author,
         genre: w.genre ?? null,
         description: w.description ?? null,
-        editions: (await fetchEditionsByWorkId(w.id)).map((e) => ({ id: e.id })),
+        editions: editions.map((e) => ({ id: e.id })),
         source: sources.get(w.id),
-      })));
+        cover: editions.find((e) => e.id === w.representative_edition_id)?.cover_url || editions[0]?.cover_url || null,
+        };
+      }));
       setWorks(rows.sort((a, b) => a.title.localeCompare(b.title, 'ko')));
     } catch (err) {
       setStatus({ type: 'error', text: err instanceof Error ? err.message : '작품 목록을 읽지 못했습니다.' });
@@ -295,7 +286,7 @@ function ManageLibraryPanel() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex h-10 min-w-0 flex-1 items-center gap-2 field-shell sm:max-w-sm">
+        <div className="field-shell flex h-9 min-w-0 flex-1 items-center gap-2 border-line coarse:h-11">
           <Search size={15} className="shrink-0 text-ink-faint" aria-hidden />
           <input
             type="search"
@@ -303,48 +294,50 @@ function ManageLibraryPanel() {
             onChange={e => setQuery(e.target.value)}
             placeholder="제목, 작가, 분류로 찾기"
             aria-label="작품 찾기"
-            className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-ink-faint"
+            className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] coarse:text-[16px] outline-none placeholder:text-ink-faint"
           />
         </div>
-        <p className="tnum text-[13.5px] text-ink-muted">{loading ? '불러오는 중' : `${filtered.length} / ${works.length}편`}</p>
-        <Link to="?tab=work" replace className="btn btn-primary btn-sm ml-auto">작품 추가</Link>
+        <p className="tnum text-[13.5px] text-ink-muted">{loading ? '불러오는 중' : query.trim() ? `${filtered.length} / ${works.length}편` : `${works.length}편`}</p>
+        <Link to="?tab=work" replace className="btn btn-primary btn-sm">작품 추가</Link>
       </div>
       <StatusDisplay status={status} />
       {!loading && duplicates && <DuplicateLine duplicates={duplicates} works={works} />}
       {loading ? (
         <PageLoader />
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left">
+        <div className="panel overflow-hidden">
+          <table className="w-full table-fixed border-collapse text-left text-[13.5px]">
             <thead>
-              <tr className="border-b border-line text-[12.5px] text-ink-faint">
-                <th scope="col" className="px-4 py-2.5 font-medium">제목</th>
-                <th scope="col" className="px-4 py-2.5 font-medium">작가</th>
-                <th scope="col" className="hidden px-4 py-2.5 font-medium xl:table-cell">분류</th>
-                <th scope="col" className="px-4 py-2.5 text-right font-medium">판본</th>
-                <th scope="col" className="w-24 px-4 py-2.5"><span className="sr-only">관리</span></th>
+              <tr className="border-b border-line bg-paper-sunken text-[12.5px] text-ink-soft">
+                <th scope="col" className="px-3 py-2 font-normal">도서명 · 작가</th>
+                <th scope="col" className="w-44 px-3 py-2 font-normal max-md:hidden">분류</th>
+                <th scope="col" className="w-20 px-3 py-2 font-normal max-sm:hidden">판본</th>
+                <th scope="col" className="w-24 px-3 py-2 text-right font-normal">관리</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line-soft">
+            <tbody className="divide-y divide-line">
               {filtered.map(work => (
-                <tr key={work.id} className="transition-colors hover:bg-paper">
-                  <td className="max-w-0 px-4 py-2.5">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Link to={`/book/${work.id}`} className="block truncate text-[14.5px] font-semibold text-ink decoration-line-strong underline-offset-4 hover:underline">{work.title}</Link>
+                <tr key={work.id} className="transition-colors hover:bg-paper-sunken">
+                  <td className="px-3 py-1.5">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <BookCover src={work.cover} alt="" title={work.title} className="w-6 shrink-0" />
+                      <span className="min-w-0 truncate">
+                        <Link to={`/book/${work.id}`} className="font-medium text-ink decoration-line-strong underline-offset-4 hover:underline">{work.title}</Link>
+                        <span className="text-ink-muted"> · {work.author}</span>
+                      </span>
                       {work.source && (
-                        <span title={SOURCE_CHIP[work.source].title} className="shrink-0 rounded-full bg-paper-sunken px-2 py-0.5 text-[11.5px] text-ink-muted">
+                        <span title={SOURCE_CHIP[work.source].title} className="shrink-0 text-[12px] text-ink-muted max-sm:hidden">
                           {SOURCE_CHIP[work.source].label}
                         </span>
                       )}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-[14px] text-ink-soft">{work.author}</td>
-                  <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-[13px] text-ink-muted xl:table-cell">{work.genre || '없음'}</td>
-                  <td className="tnum px-4 py-2.5 text-right text-[14px] text-ink-soft">{work.editions?.length ?? 0}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <span className="inline-flex gap-0.5">
-                      <button type="button" onClick={() => openEdit(work)} className="btn-icon btn-icon-sm" aria-label={`${work.title} 고치기`}><Pencil size={14} /></button>
-                      <button type="button" onClick={() => void deleteWork(work)} disabled={saving} className="btn-icon btn-icon-sm hover:text-seal" aria-label={`${work.title} 지우기`}><Trash2 size={14} /></button>
+                  <td className="truncate px-3 py-1.5 text-ink-soft max-md:hidden">{work.genre || '없음'}</td>
+                  <td className="tnum px-3 py-1.5 text-ink-soft max-sm:hidden">{work.editions?.length ?? 0}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    <span className="inline-flex">
+                      <button type="button" onClick={() => openEdit(work)} className="btn-icon btn-icon-sm" aria-label={`${work.title} 고치기`}><Pencil size={14} strokeWidth={1.75} /></button>
+                      <button type="button" onClick={() => void deleteWork(work)} disabled={saving} className="btn-icon btn-icon-sm hover:text-seal" aria-label={`${work.title} 지우기`}><Trash2 size={14} strokeWidth={1.75} /></button>
                     </span>
                   </td>
                 </tr>
@@ -473,7 +466,7 @@ function WorkForm() {
         aside={
           <PreviewCard title="미리보기">
             <BookCover src={null} alt="" title={form.title || '제목'} author={form.author || '작가'} className="w-36" />
-            <p className="mt-4 font-serif text-[20px] font-bold leading-snug text-ink">{form.title || '제목'}</p>
+            <p className="mt-4 text-[16px] font-semibold leading-snug text-ink">{form.title || '제목'}</p>
             <p className="mt-1 text-[14px] text-ink-muted">{form.author || '작가'}</p>
           </PreviewCard>
         }
@@ -770,7 +763,7 @@ function EditionForm() {
         aside={
           <PreviewCard title="판본 미리보기">
             <BookCover src={form.cover_url || null} alt="" title={selectedWork?.title ?? '작품'} author={selectedWork?.author} className="w-36" />
-            <p className="mt-4 font-serif text-[18px] font-bold leading-snug text-ink">{selectedWork?.title ?? '작품을 고르세요'}</p>
+            <p className="mt-4 text-[16px] font-semibold leading-snug text-ink">{selectedWork?.title ?? '작품을 고르세요'}</p>
             <p className="tnum mt-1 text-[13.5px] text-ink-muted">
               {[form.publisher, form.volume_number && `${form.volume_number}권`, form.page_count && `${form.page_count}쪽`].filter(Boolean).join(', ') || '출판사, 권, 쪽수'}
             </p>
@@ -834,7 +827,7 @@ function AuthorForm() {
         aside={
           <PreviewCard title="미리보기">
             <Portrait src={form.photo_url || null} name={form.name || '작가'} className="aspect-[3/4] w-36" />
-            <p className="mt-4 font-serif text-[20px] font-bold text-ink">{form.name || '작가 이름'}</p>
+            <p className="mt-4 text-[16px] font-semibold text-ink">{form.name || '작가 이름'}</p>
             <p className="tnum mt-1 text-[13.5px] text-ink-muted">{[form.birth_death, form.country].filter(Boolean).join(', ') || '생몰년, 나라'}</p>
           </PreviewCard>
         }
