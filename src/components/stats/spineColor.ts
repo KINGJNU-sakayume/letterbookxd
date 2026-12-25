@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-
-type Rgb = [number, number, number];
+import coverColors from '../../data/coverColors.json';
+import { SAMPLE_HEIGHT, SAMPLE_WIDTH, coverColorKey, dominantColor, type Rgb } from './dominantColor';
 
 /** 표지 색을 읽지 못할 때 쓰는 책등 색: 남색, 짙은 녹회색, 테라코타, 아이보리, 차콜, 올리브 회색 */
 const PALETTE: Rgb[] = [
@@ -48,33 +48,18 @@ export function spinePaint(color: Rgb): { backgroundColor: string; color: string
   return { backgroundColor: `rgb(${bg.join(' ')})`, color: `rgb(${text.join(' ')})` };
 }
 
-/** 가장 넓은 색. 흰 여백과 검은 글자는 덜 세고, 쨍한 색은 회색 쪽으로 조금 눌러 준다. */
-function dominantColor(img: HTMLImageElement): Rgb | null {
-  const [w, h] = [24, 36];
+function readPixels(img: HTMLImageElement): Rgb | null {
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = SAMPLE_WIDTH;
+  canvas.height = SAMPLE_HEIGHT;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, w, h);
-  const { data } = ctx.getImageData(0, 0, w, h);
-  const buckets = new Map<number, { weight: number; n: number; sum: Rgb }>();
-  for (let i = 0; i < data.length; i += 4) {
-    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-    const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
-    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
-    const bucket = buckets.get(key) ?? { weight: 0, n: 0, sum: [0, 0, 0] };
-    bucket.weight += lo > 235 || hi < 24 ? 0.3 : 1 + (hi - lo) / 255;
-    bucket.n += 1;
-    bucket.sum = [bucket.sum[0] + r, bucket.sum[1] + g, bucket.sum[2] + b];
-    buckets.set(key, bucket);
-  }
-  const top = [...buckets.values()].sort((a, b) => b.weight - a.weight)[0];
-  if (!top) return null;
-  const mean = top.sum.map((v) => v / top.n);
-  const gray = (mean[0] + mean[1] + mean[2]) / 3;
-  return mean.map((v) => Math.round(gray + (v - gray) * 0.8)) as Rgb;
+  ctx.drawImage(img, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+  return dominantColor(ctx.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data);
 }
+
+/** 미리 뽑아 둔 색. 카카오 표지 서버는 CORS를 허용하지 않아 화면에서는 읽을 수 없다. (npm run cover-colors) */
+const stored = coverColors as unknown as Record<string, Rgb | undefined>;
 
 /** 표지 주소마다 한 번만 읽는다. 읽지 못한 것(null)도 기억해 다시 시도하지 않는다. */
 const cache = new Map<string, Promise<Rgb | null>>();
@@ -88,7 +73,7 @@ function readCoverColor(url: string): Promise<Rgb | null> {
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        resolve(dominantColor(img));
+        resolve(readPixels(img));
       } catch {
         resolve(null);
       }
@@ -100,11 +85,12 @@ function readCoverColor(url: string): Promise<Rgb | null> {
   return result;
 }
 
-/** 앞표지에서 뽑은 색. 읽는 동안과 읽지 못했을 때는 fallback */
+/** 앞표지의 색: 미리 뽑아 둔 색, 없으면 화면에서 읽은 색. 읽는 동안과 읽지 못했을 때는 fallback */
 export function useSpineColor(coverUrl: string, fallback: Rgb): Rgb {
+  const known = stored[coverColorKey(coverUrl)];
   const [found, setFound] = useState<{ url: string; color: Rgb | null } | null>(null);
   useEffect(() => {
-    if (!coverUrl) return;
+    if (!coverUrl || known) return;
     let live = true;
     void readCoverColor(coverUrl).then((color) => {
       if (live) setFound({ url: coverUrl, color });
@@ -112,6 +98,6 @@ export function useSpineColor(coverUrl: string, fallback: Rgb): Rgb {
     return () => {
       live = false;
     };
-  }, [coverUrl]);
-  return (found?.url === coverUrl && found.color) || fallback;
+  }, [coverUrl, known]);
+  return known || (found?.url === coverUrl && found.color) || fallback;
 }

@@ -94,7 +94,7 @@ function Spine({ book, width, fallback }: { book: ThickBook; width: number; fall
   }
 
   const vertical = 'overflow-hidden text-ellipsis whitespace-nowrap [writing-mode:vertical-rl]';
-  const flatPublisher = book.publisher.length * 9.5 <= width - 6;
+  const flatPublisher = book.publisher.length * 8.5 <= width - 4;
   // 저자와 출판사 자리를 뺀 나머지에 제목이 들어가는 크기 (세로쓰기 한 글자는 글자 크기의 약 1.25배를 차지한다)
   const room = height - (flatPublisher ? 46 : 78) - Math.min(60, book.author.length * SMALL);
   const titleSize = Math.max(10, Math.min(15, width * 0.6, room / (book.title.length * 1.25)));
