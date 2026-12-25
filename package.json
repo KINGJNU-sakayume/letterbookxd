@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "test": "tsc src/domain/stats/computeStats.ts --outDir .test-dist --module ES2022 --target ES2022 --moduleResolution bundler --skipLibCheck && tsc src/lib/hangul.ts --outDir .test-dist --module ES2022 --target ES2022 --moduleResolution bundler --skipLibCheck && tsc src/utils/translationDiff.ts --outDir .test-dist --module ES2022 --target ES2022 --moduleResolution bundler --skipLibCheck && tsc src/lifehub/remote.ts src/lifehub/resolve.ts --outDir .test-dist --module ES2022 --target ES2022 --lib ES2022,DOM --moduleResolution bundler --skipLibCheck && esbuild tests/harness/app.ts --bundle --platform=node --format=esm --packages=external --jsx=automatic --outfile=.test-dist/app.js --log-level=warning && node --test tests/stats.test.mjs tests/hangul.test.mjs tests/translationDiff.test.mjs tests/lifehub.test.mjs tests/logStore.test.mjs tests/backup.test.mjs tests/catalogSource.test.mjs tests/bookLookup.test.mjs tests/syncMerge.test.mjs tests/tombstones.test.mjs tests/logSync.test.mjs tests/staleReview.test.mjs tests/lifehubUi.test.mjs tests/board.test.mjs tests/kakaoCover.test.mjs tests/orphanLogs.test.mjs tests/additions.test.mjs tests/catalogAdditions.test.mjs tests/catalogSync.test.mjs tests/bookEntry.test.mjs tests/biblioFill.test.mjs",
+    "cover-colors": "esbuild scripts/coverColors.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-dist/cover-colors.mjs --log-level=warning && node .test-dist/cover-colors.mjs",
     "refresh-covers": "esbuild scripts/refreshCovers.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-dist/refresh-covers.mjs --log-level=warning && node .test-dist/refresh-covers.mjs"
   },
   "dependencies": {
@@ -34,6 +35,7 @@
     "eslint-plugin-react-refresh": "^0.4.11",
     "fake-indexeddb": "^6.2.7",
     "globals": "^15.9.0",
+    "jpeg-js": "^0.4.4",
     "postcss": "^8.4.35",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.5.3",

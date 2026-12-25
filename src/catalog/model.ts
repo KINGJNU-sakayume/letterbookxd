@@ -38,6 +38,8 @@ export interface DbEdition {
   isbn: string;
   excerpt: string | null;
   cover_url: string;
+  /** 실제 책등 사진 (있을 때만) */
+  spine_url?: string | null;
   volume_number: string;
   page_count: number;
   created_at: string;

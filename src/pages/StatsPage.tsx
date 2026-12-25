@@ -9,6 +9,9 @@ import { StatFigure, StatRow } from '../components/stats/StatFigure';
 import { MonthlyChart, MonthlyTable } from '../components/stats/MonthlyChart';
 import { BarList } from '../components/stats/BarList';
 import { LiteraryMap } from '../components/stats/LiteraryMap';
+import { SeriesCollections } from '../components/stats/SeriesCollections';
+import { BrickBooksArchive } from '../components/stats/BrickBooksArchive';
+import { LiteraryHonors } from '../components/stats/LiteraryHonors';
 import { computeStats, type RawStatsData, type YearFilter } from '../domain/stats/computeStats';
 import { useLogStore } from '../store/logStore';
 import { useCatalogStore } from '../store/catalogStore';
@@ -17,7 +20,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 export function StatsPage() {
   useDocumentTitle('통계');
   const { volumeLogs, setCompletionLogs, seriesCompletionLogs, hasLoaded } = useLogStore();
-  const { works, series, status, load, reload } = useCatalogStore();
+  const { works, series, authors, status, load, reload } = useCatalogStore();
   const [params, setParams] = useSearchParams();
   const [showTable, setShowTable] = useState(false);
   const [country, setCountry] = useState<string | null>(null);
@@ -47,10 +50,13 @@ export function StatsPage() {
     })),
     editions: works.flatMap((w) => w.editions.map((e) => ({
       id: e.id, work_id: w.id, publisher: e.publisher, cover_url: e.cover_url, page_count: e.page_count,
+      spine_url: e.spine_url,
     }))),
     seriesTotal: series.length,
     seriesIds: series.map((s) => s.id),
-  }), [volumeLogs, setCompletionLogs, seriesCompletionLogs, works, series]);
+    series,
+    authors,
+  }), [volumeLogs, setCompletionLogs, seriesCompletionLogs, works, series, authors]);
 
   const allTime = useMemo(() => computeStats(raw, 'all'), [raw]);
   const allYears = useMemo(() => [...allTime.completionYears].sort((a, b) => b - a), [allTime]);
@@ -90,6 +96,9 @@ export function StatsPage() {
   );
   const countryRows = Object.entries(countryCounts).sort((a, b) => (a[0] === '미분류' ? 1 : b[0] === '미분류' ? -1 : b[1] - a[1]));
   const selectedCountry = country && stats.countryDataMap[country] ? country : null;
+
+  // 시리즈와 문학상은 노벨 100선처럼 늘 전체 기간으로 센다
+  const scopeNote = year === 'all' ? undefined : '전체 기간';
 
   const notes = [
     stats.pagesKnownWorkCount < stats.totalWorks && `읽은 쪽수는 쪽수를 아는 ${stats.pagesKnownWorkCount}권 기준입니다.`,
@@ -237,6 +246,10 @@ export function StatsPage() {
           {stats.nobelBestBooks.length < 100 && <p className="mt-4 text-[12.5px] text-ink-muted">이 목록으로 등록된 작품 기준입니다. 흐린 표지는 아직 읽지 않은 책입니다.</p>}
         </Card>
       </div>
+
+      <SeriesCollections items={stats.seriesCollections} scopeNote={scopeNote} />
+      <BrickBooksArchive books={stats.thickestBooks} avgPages={stats.avgPagesPerBook} totalPages={stats.totalPages} heightMeters={stats.heightMeters} />
+      <LiteraryHonors honors={stats.literaryHonors} authorCount={stats.honoredAuthorCount} scopeNote={scopeNote} />
     </Page>
   );
 }

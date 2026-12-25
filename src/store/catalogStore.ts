@@ -9,6 +9,7 @@ export interface CatalogEdition {
   page_count: number | null;
   volume_number: string | null;
   publisher: string | null;
+  spine_url?: string | null;
 }
 
 export interface CatalogWork {
@@ -43,12 +44,13 @@ export interface CatalogAuthor {
   name: string;
   photo_url: string | null;
   country: string | null;
+  awards: string[] | null;
   workCount: number;
 }
 
 type RawWork = Omit<CatalogWork, 'cover' | 'editions'> & { editions: CatalogEdition[] | null };
 type RawSeries = { id: string; title: string; author: string; genre: string | null; cover_url: string | null };
-type RawAuthor = { id: string; name: string; photo_url: string | null; country: string | null };
+type RawAuthor = { id: string; name: string; photo_url: string | null; country: string | null; awards: string[] | null };
 
 interface CatalogState {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -102,7 +104,7 @@ async function fetchCatalog() {
     ...known.map((a) => ({ ...a, workCount: countByAuthor.get(a.name) ?? 0 })),
     ...Array.from(countByAuthor.keys())
       .filter((name) => !knownNames.has(name))
-      .map((name) => ({ id: name, name, photo_url: null, country: null, workCount: countByAuthor.get(name) ?? 0 })),
+      .map((name) => ({ id: name, name, photo_url: null, country: null, awards: null, workCount: countByAuthor.get(name) ?? 0 })),
   ].sort((a, b) => compareKo(a.name, b.name));
 
   return { works, series, authors };
