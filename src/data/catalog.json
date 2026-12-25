@@ -1112,7 +1112,9 @@
       "name": "보리스 파스테르나크",
       "birth_death": "1890 — 1960",
       "country": "러시아",
-      "awards": [],
+      "awards": [
+        "노벨문학상 수상 작가"
+      ],
       "bio": "인간 영혼의 가장 어두운 심연을 현미경처럼 들여다본 심리학자이자, 고통 속에서 구원의 빛을 찾아낸 러시아의 위대한 예언자.",
       "photo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/55/Boris_Pasternak_1958_photo.jpg/960px-Boris_Pasternak_1958_photo.jpg"
     },
@@ -1139,7 +1141,9 @@
       "name": "알베르 카뮈",
       "birth_death": "1913 — 1960",
       "country": "프랑스",
-      "awards": [],
+      "awards": [
+        "노벨문학상 수상 작가"
+      ],
       "bio": "부조리한 세상 속에서 인간의 고독과 반항의 정신을 치열하게 탐구하며, 허무의 심연 끝에서 실존의 찬란한 빛을 길어 올린 철학적 소설가.",
       "photo_url": "https://i.namu.wiki/i/AY8qaFd0h2ze28e-mQxpCiAetvmGK5PPpp9GECu5Sb-2-_gFadmaHG-Rv1Rxjcjg91iHdwmEpzhdpg-ri2i6YQ.jpg"
     },
@@ -1170,7 +1174,9 @@
       "birth_death": "1970 — ",
       "country": "한국",
       "awards": [
-        "노벨문학상 수상 작가"
+        "노벨문학상 수상 작가",
+        "인터내셔널 부커상 수상 작가",
+        "이상문학상 수상 작가"
       ],
       "bio": "인간 존재의 근원적인 고통과 상실을 섬세하고도 강렬한 시적 문체로 어루만지며, 역사적 상흔 속에 감춰진 존엄의 빛을 발견해 내는 작가.",
       "photo_url": "https://wimg.mk.co.kr/news/cms/202410/11/news-p.v1.20241011.a835e83beced4980bf493a5a48aac73e_P1.png"

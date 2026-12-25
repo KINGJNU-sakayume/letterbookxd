@@ -138,3 +138,113 @@ test('시리즈 완주는 카탈로그 시리즈로 한정하고 같은 시리�
   assert.equal(stats.seriesCompletedCount, 1);
   assert.equal(stats.seriesCompletionRate, 50);
 });
+
+// ── 완주한 시리즈 · 벽돌책 · 문학상 ──
+
+/** 작품 하나와 판본들. volumes는 [출판사, 쪽수] 목록 */
+const shelf = (id, author, volumes) => ({
+  work: { id, title:`제목 ${id}`, author, genre:null, lists:[] },
+  editions: volumes.map(([publisher, page_count], i) => ({ id:`${id}-${i}`, work_id:id, publisher, page_count, cover_url:`https://x/${id}-${i}.jpg` })),
+});
+/** 한 출판사 판본을 다 읽은 기록 (권마다 하나 + 세트 하나) */
+const readSet = (item, publisher, date = '2026-03-10T00:00:00Z') => [
+  ...item.editions.filter(e => e.publisher === publisher).map(e => ({
+    log_type:'volume', work_id:item.work.id, volume_id:`vol-${e.id}`, edition_set_id:`${item.work.id}::${publisher}`, reading_state:'completed', created_at:date,
+  })),
+  { log_type:'set_completion', work_id:item.work.id, edition_set_id:`${item.work.id}::${publisher}`, created_at:date },
+];
+const rawOf = (items, logs, extra = {}) => ({
+  works: items.map(i => i.work), editions: items.flatMap(i => i.editions), seriesTotal: extra.series?.length ?? 0, logs, ...extra,
+});
+
+test('시리즈 컬렉션: 완주를 먼저, 임박은 남은 권수가 적은 순으로 두 개까지', () => {
+  const items = Array.from({ length: 14 }, (_, i) => shelf(`w${i}`, '작가', [['가', 100]]));
+  const series = [
+    { id:'far', title:'셋 남음', author:'작가', workIds:['w0','w1','w2','w3'] },
+    { id:'near', title:'하나 남음', author:'작가', workIds:['w4','w5'] },
+    { id:'mid', title:'둘 남음', author:'작가', workIds:['w6','w7','w8'] },
+    { id:'done', title:'완주', author:'작가', workIds:['w9','w10'] },
+    { id:'none', title:'안 읽음', author:'작가', workIds:['w11'] },
+    { id:'empty', title:'작품 없음', author:'작가', workIds:[] },
+  ];
+  const logs = ['w0','w4','w6','w9','w10'].flatMap(id => readSet(items.find(i => i.work.id === id), '가'));
+  const { seriesCollections } = computeStats(rawOf(items, logs, { series }), 'all');
+  assert.deepEqual(seriesCollections.map(s => s.id), ['done', 'near', 'mid']);
+  assert.deepEqual(seriesCollections.map(s => [s.done, s.total, s.complete]), [[2,2,true],[1,2,false],[1,3,false]]);
+  assert.deepEqual(seriesCollections[1].works.map(w => w.read), [true, false]);
+  assert.equal(seriesCollections[1].works[0].cover, 'https://x/w4-0.jpg');
+});
+
+test('시리즈 쪽수는 완독한 판본만 더하고, 연도를 골라도 전체 기간으로 센다', () => {
+  const a = shelf('a', '작가', [['가', 300], ['가', 200], ['나', 900]]);
+  const series = [{ id:'s', title:'시리즈', author:'작가', workIds:['a'] }];
+  const raw = rawOf([a], readSet(a, '가', '2025-05-05T00:00:00Z'), { series });
+  assert.equal(computeStats(raw, 'all').seriesCollections[0].totalPages, 500);
+  assert.equal(computeStats(raw, 2026).seriesCollections[0].totalPages, 500);
+});
+
+test('시리즈에 이 기기 카탈로그에 없는 작품이 섞여도 죽지 않는다', () => {
+  const a = shelf('a', '작가', [['가', 300]]);
+  const { seriesCollections } = computeStats(rawOf([a], readSet(a, '가'), { series:[{ id:'s', title:'시리즈', author:'작가', workIds:['a','gone'] }] }), 'all');
+  assert.deepEqual([seriesCollections[0].done, seriesCollections[0].total], [1, 1]);
+});
+
+test('벽돌책: 쪽수 내림차순 상위 6권, 쪽수를 모르는 책은 뺀다', () => {
+  const items = [100,700,300,500,0,200,600,400].map((p, i) => shelf(`b${i}`, '작가', [['가', p]]));
+  const { thickestBooks } = computeStats(rawOf(items, items.flatMap(i => readSet(i, '가'))), 'all');
+  assert.deepEqual(thickestBooks.map(b => b.pages), [700,600,500,400,300,200]);
+  assert.equal(thickestBooks[0].workId, 'b1');
+  assert.equal(thickestBooks[0].publisher, '가');
+});
+
+test('벽돌책: 여러 권은 합치고, 같은 작품은 가장 두꺼운 판본 하나만, 일부만 읽은 판본은 뺀다', () => {
+  const both = shelf('both', '작가', [['가', 300], ['가', 300], ['나', 500]]);
+  const part = shelf('part', '작가', [['가', 900], ['가', 900]]);
+  const logs = [...readSet(both, '가'), ...readSet(both, '나'), readSet(part, '가')[0]];
+  const { thickestBooks } = computeStats(rawOf([both, part], logs), 'all');
+  assert.deepEqual(thickestBooks.map(b => [b.workId, b.publisher, b.pages]), [['both', '가', 600]]);
+});
+
+test('벽돌책과 누적 높이는 고른 연도를 따른다', () => {
+  const old = shelf('old', '작가', [['가', 1000]]);
+  const now = shelf('now', '작가', [['가', 400]]);
+  const raw = rawOf([old, now], [...readSet(old, '가', '2025-05-05T00:00:00Z'), ...readSet(now, '가')]);
+  assert.deepEqual(computeStats(raw, 2026).thickestBooks.map(b => b.workId), ['now']);
+  assert.equal(computeStats(raw, 2026).heightMeters.toFixed(3), '0.022');
+  assert.equal(computeStats(raw, 'all').heightMeters.toFixed(3), '0.077');
+});
+
+test('벽돌책: 책등 이미지는 한 권짜리 판본에서만 쓴다', () => {
+  const one = shelf('one', '작가', [['가', 500]]);
+  const two = shelf('two', '작가', [['가', 100], ['가', 100]]);
+  [...one.editions, ...two.editions].forEach(e => { e.spine_url = `https://x/spine-${e.id}.jpg`; });
+  const { thickestBooks } = computeStats(rawOf([one, two], [...readSet(one, '가'), ...readSet(two, '가')]), 'all');
+  assert.deepEqual(thickestBooks.map(b => b.spineUrl), ['https://x/spine-one-0.jpg', null]);
+});
+
+test('문학상: 수상 작가를 상마다 세고, 문학상이 아닌 값은 빼고, 다른 상은 뒤에 붙인다', () => {
+  const items = [shelf('h1','한강',[['가',1]]), shelf('h2','한강',[['가',1]]), shelf('k1','가와바타',[['가',1]]), shelf('d1','도스토옙스키',[['가',1]])];
+  const authors = [
+    { name:'한강', awards:['노벨문학상 수상 작가', '인터내셔널 부커상 수상 작가'] },
+    { name:'가와바타', awards:['노벨문학상 수상 작가'] },
+    { name:'도스토옙스키', awards:['BBC 선정 위대한 작가', '아쿠타가와상'] },
+    { name:'기록 없음', awards:null },
+  ];
+  const logs = [...readSet(items[0],'가'), ...readSet(items[1],'가')];
+  const stats = computeStats(rawOf(items, logs, { authors }), 'all');
+  const by = Object.fromEntries(stats.literaryHonors.map(h => [h.nameKo, h]));
+  assert.deepEqual(stats.literaryHonors.map(h => h.nameKo), ['노벨문학상','부커상','공쿠르상','퓰리처상','이상문학상','아쿠타가와상']);
+  assert.deepEqual([by['노벨문학상'].authorCount, by['노벨문학상'].registeredCount, by['노벨문학상'].workCount, by['노벨문학상'].progress], [1, 2, 2, 50]);
+  assert.deepEqual([by['공쿠르상'].authorCount, by['공쿠르상'].registeredCount, by['공쿠르상'].progress], [0, 0, 0]);
+  assert.deepEqual(by['노벨문학상'].works.map(w => [w.id, w.read]), [['h1',true],['h2',true],['k1',false]]);
+  assert.equal(by['아쿠타가와상'].authorCount, 0);
+  // 한강은 두 상을 받았지만 한 명
+  assert.equal(stats.honoredAuthorCount, 1);
+});
+
+test('문학상 대표 작품은 서로 다른 작가를 먼저 고르고 세 권까지', () => {
+  const items = [shelf('a1','가',[['x',1]]), shelf('a2','가',[['x',1]]), shelf('a3','가',[['x',1]]), shelf('b1','나',[['x',1]])];
+  const authors = ['가','나'].map(name => ({ name, awards:['노벨문학상'] }));
+  const { literaryHonors } = computeStats(rawOf(items, items.flatMap(i => readSet(i,'x')), { authors }), 'all');
+  assert.deepEqual(literaryHonors[0].sampleWorks.map(w => w.id), ['a1','b1','a2']);
+});

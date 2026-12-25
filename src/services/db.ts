@@ -117,13 +117,14 @@ export async function fetchCatalogRows() {
     created_at: w.created_at ?? null,
     editions: editionsOf(catalog, w.id).map((e) => ({
       id: e.id, cover_url: e.cover_url, page_count: e.page_count, volume_number: e.volume_number, publisher: e.publisher,
+      spine_url: e.spine_url ?? null,
     })),
   }));
   const series = [...catalog.series].sort(compareTitle).map((s) => ({
     id: s.id, title: s.title, author: s.author, genre: s.genre ?? null, cover_url: s.cover_url ?? null,
   }));
   const authors = [...catalog.authors].sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((a) => ({
-    id: a.id, name: a.name, photo_url: a.photo_url ?? null, country: a.country ?? null,
+    id: a.id, name: a.name, photo_url: a.photo_url ?? null, country: a.country ?? null, awards: a.awards ?? null,
   }));
   return { works: works as unknown[], series: series as unknown[], authors: authors as unknown[] };
 }

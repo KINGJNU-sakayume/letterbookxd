@@ -11,6 +11,53 @@ export interface WorkWithCover {
   representative_edition_id?: string | null;
 }
 
+export interface SeriesCollection {
+  id: string;
+  title: string;
+  author: string;
+  total: number;
+  done: number;
+  complete: boolean;
+  /** 완독한 판본의 쪽수 합 */
+  totalPages: number;
+  works: { id: string; title: string; cover: string; read: boolean }[];
+}
+
+export interface ThickBook {
+  workId: string;
+  title: string;
+  author: string;
+  publisher: string;
+  pages: number;
+  coverUrl: string;
+  /** 실제 책등 사진. 여러 권짜리 판본에는 쓰지 않는다. */
+  spineUrl: string | null;
+}
+
+export interface HonorWork {
+  id: string;
+  title: string;
+  author: string;
+  cover: string;
+  read: boolean;
+}
+
+export interface LiteraryHonor {
+  key: string;
+  nameKo: string;
+  nameEn: string;
+  /** 한 작품이라도 완독한 수상 작가 수 */
+  authorCount: number;
+  /** 카탈로그에 있는 수상 작가 수 */
+  registeredCount: number;
+  workCount: number;
+  /** 등록된 수상 작가 가운데 완독한 작가의 비율 (0~100) */
+  progress: number;
+  sampleWorks: HonorWork[];
+  /** 수상 작가의 모든 작품. 완독한 것이 먼저 온다. */
+  works: HonorWork[];
+}
+
 export interface StatsData {
   totalWorks: number;
   annualAvg: number;
@@ -37,6 +84,16 @@ export interface StatsData {
   challenge: { read: number; total: number; percent: number };
   allCompletedWorks: WorkWithCover[];
   completionYears: number[];
+  /** 완주한 시리즈와 완주가 가까운 시리즈 (전체 기간) */
+  seriesCollections: SeriesCollection[];
+  /** 고른 기간에 완독한 가장 두꺼운 책 */
+  thickestBooks: ThickBook[];
+  /** 읽은 쪽수를 쌓은 높이(m) */
+  heightMeters: number;
+  /** 문학상별 완독 (전체 기간) */
+  literaryHonors: LiteraryHonor[];
+  /** 완독한 수상 작가 수. 여러 상을 받은 작가도 한 번만 센다. */
+  honoredAuthorCount: number;
 }
 
 interface StatsLog {
@@ -68,6 +125,7 @@ interface StatsEdition {
   publisher: string | null;
   cover_url?: string | null;
   page_count?: number | null;
+  spine_url?: string | null;
 }
 
 export interface RawStatsData {
@@ -77,6 +135,8 @@ export interface RawStatsData {
   seriesTotal: number;
   /** 카탈로그의 시리즈 id. 주면 시리즈 완주 수를 이 시리즈들로 한정한다(분자·분모를 같은 범위로). */
   seriesIds?: string[];
+  series?: { id: string; title: string; author: string; workIds: string[] }[];
+  authors?: { name: string; awards: string[] | null }[];
 }
 
 export const COUNTRY_MAPPING: Record<string, string> = {
@@ -98,6 +158,20 @@ export function findCountry(tags: string[]): string | undefined {
   const hits = Object.keys(COUNTRY_MAPPING).filter(k => tags.some(t => t.includes(k)));
   return hits.find(k => !hits.some(other => other !== k && other.includes(k)));
 }
+
+/** 늘 자리를 두는 문학상. 카탈로그의 수상 문구에 match가 들어 있으면 그 상으로 센다. */
+const MAJOR_HONORS = [
+  { nameKo: '노벨문학상', nameEn: 'Nobel Prize in Literature', match: '노벨문학상' },
+  { nameKo: '부커상', nameEn: 'The Booker Prize', match: '부커' },
+  { nameKo: '공쿠르상', nameEn: 'Prix Goncourt', match: '공쿠르' },
+  { nameKo: '퓰리처상', nameEn: 'Pulitzer Prize', match: '퓰리처' },
+  { nameKo: '이상문학상', nameEn: 'Yi Sang Literary Award', match: '이상문학상' },
+];
+
+/** 100쪽을 0.55cm로 본 한 쪽의 두께(m) */
+const METERS_PER_PAGE = 0.000055;
+const MAX_THICK_BOOKS = 6;
+const MAX_NEARLY_DONE = 2;
 
 const KOR_MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
 
@@ -270,7 +344,33 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
   const readNobelCount = nobelBestBooks.filter(w => allReadWorkIds.has(w.id)).length;
   const challengeTotal = nobelBestBooks.length || 100;
 
+  const seriesCollections = collectSeries(rawData, allReadWorkIds, completedEditionIds, workWithCoverLookup);
+
+  // 벽돌책: 다 읽은 판본(세트)마다 쪽수를 더하고, 작품마다 가장 두꺼운 판본 하나만 남긴다
+  const finishedSetKeys = new Set(completionLogsForPeriod.map(l => l.edition_set_id).filter((k): k is string => !!k));
+  if (yearFilter === 'all') {
+    Object.entries(completedVolumesPerSet).forEach(([setKey, ids]) => {
+      if (ids.size === editionSetTotalCounts[setKey]) finishedSetKeys.add(setKey);
+    });
+  }
+  const thickestByWork = new Map<string, ThickBook>();
+  editionsBySet(editions).forEach((members, setKey) => {
+    if (!finishedSetKeys.has(setKey)) return;
+    const work = workWithCoverLookup[members[0].work_id];
+    const pages = members.reduce((sum, e) => sum + (e.page_count || 0), 0);
+    if (!work || pages <= 0 || pages <= (thickestByWork.get(work.id)?.pages ?? 0)) return;
+    thickestByWork.set(work.id, {
+      workId: work.id, title: work.title, author: work.author, publisher: members[0].publisher ?? '', pages,
+      coverUrl: members.find(e => e.cover_url)?.cover_url || work.displayCover,
+      spineUrl: members.length === 1 ? members[0].spine_url || null : null,
+    });
+  });
+  const thickestBooks = [...thickestByWork.values()].sort((a, b) => b.pages - a.pages).slice(0, MAX_THICK_BOOKS);
+
+  const { literaryHonors, honoredAuthorCount } = collectHonors(rawData, allReadWorkIds, workWithCoverLookup);
+
   return {
+    seriesCollections, thickestBooks, heightMeters: totalPages * METERS_PER_PAGE, literaryHonors, honoredAuthorCount,
     totalWorks, annualAvg, totalPages, avgPagesPerBook, pagesKnownWorkCount, missingWorkCount, avgRating, lifeBookCount,
     seriesCompletionRate, seriesCompletedCount, seriesTotalCount: seriesTotal,
     ratingDist, monthlyDist, authorDist, genreDist, publisherDist, countryDataMap,
@@ -279,4 +379,80 @@ export function computeStats(rawData: RawStatsData, yearFilter: YearFilter): Sta
     allCompletedWorks: Array.from(allReadWorkIds).map(id=>workWithCoverLookup[id]).filter((w): w is WorkWithCover => Boolean(w)),
     completionYears,
   };
+}
+
+/** 판본을 세트 열쇠(`<작품 id>::<출판사>`)로 묶는다 */
+function editionsBySet(editions: StatsEdition[]): Map<string, StatsEdition[]> {
+  const sets = new Map<string, StatsEdition[]>();
+  editions.forEach(e => {
+    const key = `${e.work_id}::${e.publisher ?? ''}`;
+    const members = sets.get(key);
+    if (members) members.push(e);
+    else sets.set(key, [e]);
+  });
+  return sets;
+}
+
+function collectSeries(
+  { series = [], editions }: RawStatsData,
+  readWorkIds: Set<string>,
+  completedEditionIds: Set<string>,
+  lookup: Record<string, WorkWithCover>,
+): SeriesCollection[] {
+  const pagesByWork = new Map<string, number>();
+  editions.forEach(e => {
+    if (completedEditionIds.has(e.id)) pagesByWork.set(e.work_id, (pagesByWork.get(e.work_id) ?? 0) + (e.page_count || 0));
+  });
+  const all = series.map(s => {
+    const works = s.workIds.map(id => lookup[id]).filter(Boolean)
+      .map(w => ({ id: w.id, title: w.title, cover: w.displayCover, read: readWorkIds.has(w.id) }));
+    const done = works.filter(w => w.read).length;
+    return {
+      id: s.id, title: s.title, author: s.author, total: works.length, done,
+      complete: works.length > 0 && done === works.length,
+      totalPages: works.reduce((sum, w) => sum + (pagesByWork.get(w.id) ?? 0), 0),
+      works,
+    };
+  });
+  const nearlyDone = all
+    .filter(s => s.done > 0 && !s.complete)
+    .sort((a, b) => (a.total - a.done) - (b.total - b.done))
+    .slice(0, MAX_NEARLY_DONE);
+  return [...all.filter(s => s.complete), ...nearlyDone];
+}
+
+function collectHonors(
+  { authors = [], works }: RawStatsData,
+  readWorkIds: Set<string>,
+  lookup: Record<string, WorkWithCover>,
+): { literaryHonors: LiteraryHonor[]; honoredAuthorCount: number } {
+  // '노벨문학상 수상 작가'와 '노벨문학상'을 같은 상으로 본다
+  const awardsOf = (a: { awards: string[] | null }) => (a.awards ?? []).map(x => x.replace(/\s*수상(\s*작가)?$/, '').trim());
+  const isMajor = (award: string) => MAJOR_HONORS.some(h => award.includes(h.match));
+  // 'BBC 선정 위대한 작가'처럼 상이 아닌 문구는 세지 않는다
+  const others = [...new Set(authors.flatMap(awardsOf).filter(x => x.endsWith('상') && !isMajor(x)))];
+  const honoredAuthors = new Set<string>();
+
+  const literaryHonors = [
+    ...MAJOR_HONORS.map(h => ({ ...h, has: (award: string) => award.includes(h.match) })),
+    ...others.map(name => ({ nameKo: name, nameEn: '', has: (award: string) => award === name })),
+  ].map(({ nameKo, nameEn, has }) => {
+    const winners = new Set(authors.filter(a => awardsOf(a).some(has)).map(a => a.name));
+    const all = works.filter(w => winners.has(w.author)).map(w => ({
+      id: w.id, title: w.title, author: w.author, cover: lookup[w.id].displayCover, read: readWorkIds.has(w.id),
+    }));
+    const read = all.filter(w => w.read);
+    const readAuthors = new Set(read.map(w => w.author));
+    readAuthors.forEach(name => honoredAuthors.add(name));
+    // 대표 작품은 작가마다 한 권씩 먼저 고르고, 모자라면 같은 작가의 다른 책으로 채운다
+    const firsts = [...readAuthors].map(name => read.find(w => w.author === name)!);
+    return {
+      key: nameKo, nameKo, nameEn,
+      authorCount: readAuthors.size, registeredCount: winners.size, workCount: read.length,
+      progress: winners.size > 0 ? Math.round((readAuthors.size / winners.size) * 100) : 0,
+      sampleWorks: [...firsts, ...read.filter(w => !firsts.includes(w))].slice(0, 3),
+      works: [...read, ...all.filter(w => !w.read)],
+    };
+  });
+  return { literaryHonors, honoredAuthorCount: honoredAuthors.size };
 }
