@@ -414,3 +414,10 @@ export async function seriesWorkIds(seriesId: string): Promise<string[] | null> 
   const ids = works.filter((w) => w.series_id === seriesId).map((w) => w.id);
   return ids.length ? ids : null;
 }
+
+/** 작품의 한 출판사 판본이 몇 권인지. 카탈로그에 없는 작품이면 null. */
+export async function editionSetSize(workId: string, publisher: string): Promise<number | null> {
+  const { works, editions } = await getCatalog();
+  if (!works.some((w) => w.id === workId)) return null;
+  return editions.filter((e) => e.work_id === workId && (e.publisher ?? '') === publisher).length;
+}

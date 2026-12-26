@@ -227,6 +227,59 @@ test('updateLogMetadata: 완독일(createdAt)·별점·인생책을 바꾼다', 
   assert.equal(await store().updateLogMetadata('missing-id', { rating: 1, liked: false, createdAt: day }), false);
 });
 
+/** 실제 id 모양(`vol-<판본>`, `<작품>::<출판사>`)으로 완독 기록을 남긴다. 카탈로그·권 목록도 그에 맞춘다. */
+async function completeReal(editionIds, { inCatalog = true } = {}) {
+  const rows = editionIds.map((id, i) => ({
+    id, work_id: 'w3', publisher: '가상출판', volume_number: String(i + 1), page_count: 100, cover_url: null, created_at: T,
+  }));
+  setBundledCatalogLoader(async () => ({ ...structuredClone(CATALOG), works: inCatalog ? CATALOG.works : [], editions: inCatalog ? rows : [] }));
+  const editionSetId = 'w3::가상출판';
+  useBookStore.setState({ volumes: editionIds.map((id, i) => ({ id: `vol-${id}`, editionSetId, volumeNumber: i + 1, title: '' })) });
+  const save = (id, completedAt) => store().upsertVolumeLog({
+    volumeId: `vol-${id}`, editionSetId, workId: 'w3', logType: 'volume', readingState: 'completed', currentPage: null, liked: false, rating: null,
+  }, completedAt);
+  for (const id of editionIds) await save(id);
+  // 독서 기록 화면만 열면 권 목록(bookStore)은 비어 있다
+  return { editionSetId, save, forgetVolumes: () => useBookStore.setState({ volumes: [] }) };
+}
+const DAY = '2025-06-01T03:00:00.000Z';
+
+for (const inCatalog of [true, false]) {
+  test(`한 권짜리의 완독일을 고치면 전권 완독의 날짜도 따라간다 (카탈로그에 ${inCatalog ? '있는' : '없는'} 책)`, async () => {
+    const { editionSetId, forgetVolumes } = await completeReal(['e1'], { inCatalog });
+    forgetVolumes();
+    await store().upsertSetCompletionLog({ editionSetId, workId: 'w3', liked: true, rating: 4 });
+    const updatedAt = async () => (await stored()).find((r) => r.logType === 'set_completion').updatedAt;
+    const before = await updatedAt();
+    assert.equal(await store().updateLogMetadata(store().getVolumeLog('vol-e1').id, { rating: 2, liked: false, createdAt: DAY }), true);
+    const after = store().getSetCompletionLog(editionSetId);
+    assert.equal(store().getVolumeLog('vol-e1').createdAt, DAY);
+    assert.equal(after.createdAt, DAY);
+    // 세트에 남긴 별점·인생책은 그대로, 동기화가 알아보게 updatedAt은 새로
+    assert.equal(after.rating, 4);
+    assert.equal(after.liked, true);
+    assert.ok((await updatedAt()) > before);
+  });
+}
+
+test('여러 권짜리는 한 권의 완독일을 고쳐도 전권 완독의 날짜가 그대로다', async () => {
+  const { editionSetId, save, forgetVolumes } = await completeReal(['e1', 'e2']);
+  const before = store().getSetCompletionLog(editionSetId).createdAt;
+  await save('e2', DAY);
+  forgetVolumes();
+  await store().updateLogMetadata(store().getVolumeLog('vol-e1').id, { rating: null, liked: false, createdAt: DAY });
+  assert.equal(store().getSetCompletionLog(editionSetId).createdAt, before);
+});
+
+test('이미 완독한 한 권짜리를 완독일과 함께 다시 저장하면(Life Hub) 전권 완독의 날짜도 따라간다', async () => {
+  const { editionSetId, save } = await completeReal(['e1']);
+  await save('e1', DAY);
+  assert.equal(store().getSetCompletionLog(editionSetId).createdAt, DAY);
+  // 완독일 없이 저장하면(별점 등) 날짜는 그대로
+  await save('e1');
+  assert.equal(store().getSetCompletionLog(editionSetId).createdAt, DAY);
+});
+
 test('deleteLogsByWorkId와 applyImport', async () => {
   await vol('v1', 'completed');
   await vol('v2', 'completed');

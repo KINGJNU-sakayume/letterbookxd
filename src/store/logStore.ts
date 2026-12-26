@@ -5,7 +5,8 @@ import { toast } from './toastStore';
 import { getDb, type LetterbookDb } from '../storage/db';
 import { nextStamp } from '../storage/clock';
 import { notifyLogsChanged } from '../domain/sync/changeSignal';
-import { seriesInfoForWork } from '../services/catalogSource';
+import { editionSetSize, seriesInfoForWork } from '../services/catalogSource';
+import { parseEditionSetRef } from '../domain/books/identity';
 import { decideSeriesCompletion, decideSetCompletion, isProtectedCompletion } from '../domain/logs/cascade';
 import {
   newLogId,
@@ -81,6 +82,22 @@ async function deleteWithTombstones(db: LetterbookDb, rows: LogRecord[], stamp: 
   if (!rows.length) return;
   await db.logs.bulkDelete(rows.map((r) => r.id));
   await db.tombstones.bulkPut(rows.map((r) => ({ id: r.id, targetKey: targetKey(r), deletedAt: stamp, supersededBy: null })));
+}
+
+/**
+ * 한 권짜리 판본은 권 기록이 곧 완독 기록이라 독서 기록에 전권 완독이 따로 보이지 않는다.
+ * 권의 완독일을 바꾸면 책장·통계가 쓰는 전권 완독의 날짜도 맞춘다. 별점·인생책은 건드리지 않는다.
+ * setSize가 null(카탈로그에 없는 책)이면 그 판본의 권 기록이 하나뿐일 때 한 권짜리로 본다 (ReadingLogPage와 같은 규칙).
+ * 호출한 쪽이 writeTables 트랜잭션을 열어 둔다.
+ */
+async function alignSingleVolumeCompletion(db: LetterbookDb, volume: LogRecord, setSize: number | null): Promise<void> {
+  if (volume.logType !== 'volume' || volume.readingState !== 'completed' || !volume.editionSetId) return;
+  const rows = await db.logs.where('editionSetId').equals(volume.editionSetId).toArray();
+  const readCount = rows.filter((r) => r.logType === 'volume' && r.readingState !== 'unread').length;
+  if (readCount !== 1 || (setSize !== null && setSize > 1)) return;
+  const completion = rows.find((r) => r.logType === 'set_completion');
+  if (!completion || completion.createdAt === volume.createdAt) return;
+  await db.logs.update(completion.id, { createdAt: volume.createdAt, updatedAt: await nextStamp(db) });
 }
 
 type SetState = (partial: Partial<LogState>) => void;
@@ -164,6 +181,8 @@ export const useLogStore = create<LogState>((set, get) => ({
         } else if (setDecision === 'delete' && existingCompletion && leftCompleted && !isProtectedCompletion(existingCompletion)) {
           await deleteWithTombstones(db, [existingCompletion], await nextStamp(db));
           setCompletion = 'deleted';
+        } else if (completedAt && setVolumeIds.length > 0) {
+          await alignSingleVolumeCompletion(db, record, setVolumeIds.length);
         }
 
         // --- series_completion 자동 생성/삭제 ---
@@ -265,14 +284,29 @@ export const useLogStore = create<LogState>((set, get) => ({
   updateLogMetadata: async (id, patch) => {
     const db = getDb();
     try {
-      const changed = await db.transaction('rw', writeTables(db), async () =>
-        db.logs.update(id, {
+      // 카탈로그 읽기는 Dexie 트랜잭션 밖에서 미리 한다
+      const target = await db.logs.get(id);
+      let setSize: number | null = null;
+      if (target?.logType === 'volume' && target.workId && target.editionSetId) {
+        try {
+          setSize = await editionSetSize(target.workId, parseEditionSetRef(target.editionSetId).publisher);
+        } catch (error) {
+          // 권 수를 모르면 전권 완독은 건드리지 않고 이 기록만 고친다
+          console.error('Error reading edition set size:', error);
+          setSize = Infinity;
+        }
+      }
+      const changed = await db.transaction('rw', writeTables(db), async () => {
+        const count = await db.logs.update(id, {
           rating: patch.rating,
           liked: patch.liked,
           createdAt: patch.createdAt,
           updatedAt: await nextStamp(db),
-        }),
-      );
+        });
+        const saved = await db.logs.get(id);
+        if (saved) await alignSingleVolumeCompletion(db, saved, setSize);
+        return count;
+      });
       if (!changed) return false;
     } catch (error) {
       console.error('Error updating log metadata:', error);
